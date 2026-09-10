@@ -1,0 +1,1464 @@
+openapi: 3.1.0
+info:
+  title: KLTN LaTeX Studio Public API
+  version: 1.0.0
+  description: Contract-first HTTP boundary consumed by FE-KLTN.
+  license:
+    name: MIT
+    identifier: MIT
+servers:
+  - url: http://localhost:3000/api
+    description: Local gateway
+tags:
+  - {name: Auth, description: Account authentication and session lifecycle.}
+  - {name: Users, description: Current-user profile operations.}
+  - {name: Projects, description: LaTeX project lifecycle.}
+  - {name: Files, description: "Project tree, text files, and binary assets."}
+  - {name: Compile, description: Asynchronous LaTeX compilation.}
+  - {name: Sharing, description: Project membership and invitation lifecycle.}
+  - {name: Collaboration, description: Realtime authorization and persistence barriers.}
+  - {name: AI, description: AI-generated-text analysis.}
+  - {name: Research, description: Research document analysis tools.}
+  - {name: Admin, description: Administrator-only account controls and audit logs.}
+security:
+  - bearerAuth: []
+paths:
+  /auth/register:
+    post:
+      tags: [Auth]
+      operationId: register
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/RegisterRequest'}
+      responses:
+        '201': {$ref: '#/components/responses/RegisterResponse'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /auth/login:
+    post:
+      tags: [Auth]
+      operationId: login
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/LoginRequest'}
+      responses:
+        '200':
+          description: Authenticated session
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/LoginResponse'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '423': {$ref: '#/components/responses/Locked'}
+  /auth/refresh:
+    post:
+      tags: [Auth]
+      operationId: refreshSession
+      security: []
+      description: Rotates the refresh token. The previous token becomes invalid.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/RefreshRequest'}
+      responses:
+        '200':
+          description: Refreshed session
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RefreshResponse'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /auth/logout:
+    post:
+      tags: [Auth]
+      operationId: logout
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/RefreshRequest'}
+      responses:
+        '204': {description: Session revoked}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /auth/forgot-password:
+    post:
+      tags: [Auth]
+      operationId: forgotPassword
+      security: []
+      description: Always returns the same message, whether the email exists or not.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ForgotPasswordRequest'}
+      responses:
+        '202':
+          description: Request accepted
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MessageResponse'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+  /auth/reset-password:
+    post:
+      tags: [Auth]
+      operationId: resetPassword
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ResetPasswordRequest'}
+      responses:
+        '200':
+          description: Password changed and all sessions revoked
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/MessageResponse'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '410': {$ref: '#/components/responses/Gone'}
+
+  /users/profile:
+    get:
+      tags: [Users]
+      operationId: getMyProfile
+      responses:
+        '200':
+          description: Current user
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/UserProfileResponse'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+    patch:
+      tags: [Users]
+      operationId: updateMyProfile
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/UpdateProfileRequest'}
+      responses:
+        '200':
+          description: Updated user
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/UserProfileResponse'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+
+  /projects:
+    get:
+      tags: [Projects]
+      operationId: listProjects
+      parameters:
+        - in: query
+          name: view
+          schema: {type: string, enum: [all, shared, archived, trashed], default: all}
+        - in: query
+          name: search
+          schema: {type: string, maxLength: 200}
+      responses:
+        '200':
+          description: Projects visible to the current user
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ProjectListResponse'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+    post:
+      tags: [Projects]
+      operationId: createProject
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CreateProjectRequest'}
+      responses:
+        '201':
+          description: Project created with a default main.tex
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CreateProjectResponse'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /projects/{projectId}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [Projects]
+      operationId: getProject
+      responses:
+        '200':
+          description: Project detail
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ProjectDetail'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+    delete:
+      tags: [Projects]
+      operationId: deleteProject
+      description: Deletes a project and its complete tree. Only the owner may do this.
+      responses:
+        '200': {$ref: '#/components/responses/EmptyResponse'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /projects/{projectId}/title:
+    patch:
+      tags: [Projects]
+      operationId: renameProject
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/RenameProjectRequest'}
+      responses:
+        '200': {$ref: '#/components/responses/EmptyResponse'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /projects/{projectId}/clone:
+    post:
+      tags: [Projects]
+      operationId: cloneProject
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      responses:
+        '201':
+          description: Cloned project
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CreateProjectResponse'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /projects/{projectId}/main-entry:
+    patch:
+      tags: [Projects]
+      operationId: setProjectMainEntry
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SetMainEntryRequest'}
+      responses:
+        '200': {$ref: '#/components/responses/EmptyResponse'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/UnprocessableEntity'}
+  /projects/{projectId}/status:
+    patch:
+      tags: [Projects]
+      operationId: setProjectStatus
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SetProjectStatusRequest'}
+      responses:
+        '200': {$ref: '#/components/responses/EmptyResponse'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /projects/{projectId}/tree:
+    get:
+      tags: [Files]
+      operationId: getProjectTree
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+      responses:
+        '200':
+          description: Full project tree
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ProjectTreeResponse'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /projects/{projectId}/nodes:
+    post:
+      tags: [Files]
+      operationId: createProjectNode
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CreateNodeRequest'}
+      responses:
+        '201':
+          description: Node created
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CreateNodeResponse'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /projects/{projectId}/nodes/{nodeId}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/NodeId'
+    patch:
+      tags: [Files]
+      operationId: renameProjectNode
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/RenameNodeRequest'}
+      responses:
+        '200': {$ref: '#/components/responses/EmptyResponse'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+    delete:
+      tags: [Files]
+      operationId: deleteProjectNode
+      description: Deletes a file/folder node and its subtree. Project root cannot be deleted here.
+      responses:
+        '200': {$ref: '#/components/responses/EmptyResponse'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /projects/{projectId}/files/{nodeId}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/NodeId'
+    get:
+      tags: [Files]
+      operationId: getFileContent
+      responses:
+        '200':
+          description: Text file and latest compile output
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/FileContentResponse'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+    patch:
+      tags: [Files]
+      operationId: updateFileContent
+      description: Non-realtime persistence fallback. Editors and owners only.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/UpdateFileRequest'}
+      responses:
+        '200': {$ref: '#/components/responses/EmptyResponse'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /projects/{projectId}/assets:
+    post:
+      tags: [Files]
+      operationId: uploadProjectAsset
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                parentId: {type: string}
+                file: {type: string, format: binary}
+      responses:
+        '201':
+          description: Uploaded asset
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/UploadAssetResponse'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+  /projects/{projectId}/assets/{nodeId}:
+    get:
+      tags: [Files]
+      operationId: getProjectAsset
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/NodeId'
+      responses:
+        '200':
+          description: Raw asset bytes
+          headers:
+            Content-Disposition:
+              schema: {type: string}
+          content:
+            application/octet-stream:
+              schema: {type: string, format: binary}
+            image/*:
+              schema: {type: string, format: binary}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /projects/{projectId}/compilations:
+    post:
+      tags: [Compile]
+      operationId: compileProject
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CompileRequest'}
+      responses:
+        '202':
+          description: Compile queued
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CompileResponse'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /projects/{projectId}/compilations/{jobId}:
+    get:
+      tags: [Compile]
+      operationId: getCompileJob
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/JobId'
+      responses:
+        '200':
+          description: Compile lifecycle and result
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CompileJob'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  /projects/{projectId}/members:
+    get:
+      tags: [Sharing]
+      operationId: listProjectMembers
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+      responses:
+        '200':
+          description: Members and the caller's role
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ProjectMembersResponse'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /projects/{projectId}/members/{memberId}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+      - $ref: '#/components/parameters/MemberId'
+    patch:
+      tags: [Sharing]
+      operationId: updateProjectMemberRole
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/UpdateMemberRoleRequest'}
+      responses:
+        '200': {$ref: '#/components/responses/EmptyResponse'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+    delete:
+      tags: [Sharing]
+      operationId: removeProjectMember
+      responses:
+        '200': {$ref: '#/components/responses/EmptyResponse'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /projects/{projectId}/invitations:
+    parameters:
+      - $ref: '#/components/parameters/ProjectId'
+    get:
+      tags: [Sharing]
+      operationId: listProjectInvitations
+      responses:
+        '200':
+          description: Invitations created for a project
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ProjectInvitationsResponse'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+    post:
+      tags: [Sharing]
+      operationId: inviteProjectMember
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CreateInvitationRequest'}
+      responses:
+        '201':
+          description: Invitation created or safely re-sent
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ProjectInvitation'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /projects/{projectId}/invitations/{invitationId}:
+    delete:
+      tags: [Sharing]
+      operationId: revokeProjectInvitation
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/InvitationId'
+      responses:
+        '200': {$ref: '#/components/responses/EmptyResponse'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /invitations/{token}:
+    get:
+      tags: [Sharing]
+      operationId: getInvitationByToken
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/InvitationToken'
+      responses:
+        '200':
+          description: Invitation landing-page data
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/InvitationDetails'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '410': {$ref: '#/components/responses/Gone'}
+  /invitations/{token}/accept:
+    post:
+      tags: [Sharing]
+      operationId: acceptInvitation
+      parameters:
+        - $ref: '#/components/parameters/InvitationToken'
+      responses:
+        '200':
+          description: Invitation accepted
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/InvitationActionResponse'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '410': {$ref: '#/components/responses/Gone'}
+  /invitations/{token}/decline:
+    post:
+      tags: [Sharing]
+      operationId: declineInvitation
+      parameters:
+        - $ref: '#/components/parameters/InvitationToken'
+      responses:
+        '200':
+          description: Invitation declined
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/InvitationActionResponse'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '410': {$ref: '#/components/responses/Gone'}
+
+  /projects/{projectId}/collaboration-token:
+    post:
+      tags: [Collaboration]
+      operationId: createCollaborationToken
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+      responses:
+        '200':
+          description: Short-lived, project-scoped WebSocket token
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CollaborationTokenResponse'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /projects/{projectId}/collaboration/flush:
+    post:
+      tags: [Collaboration]
+      operationId: flushCollaborationProject
+      description: Materializes all latest Yjs documents before compilation or export.
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+      responses:
+        '200':
+          description: Persisted project revision
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CollaborationFlushResponse'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+
+  /ai/detect:
+    post:
+      tags: [AI]
+      operationId: detectAiText
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AiDetectRequest'}
+      responses:
+        '200':
+          description: Detection result
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AiDetectionResponse'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+  /research/review:
+    post:
+      tags: [Research]
+      operationId: reviewResearchDocument
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ResearchTextRequest'}
+      responses:
+        '200':
+          description: Multi-reviewer result
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ReviewResult'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+  /research/plagiarism:
+    post:
+      tags: [Research]
+      operationId: checkResearchPlagiarism
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ResearchTextRequest'}
+      responses:
+        '200':
+          description: Similarity analysis
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PlagiarismResult'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+  /research/guideline:
+    post:
+      tags: [Research]
+      operationId: checkResearchGuideline
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: {$ref: '#/components/schemas/GuidelineUploadRequest'}
+      responses:
+        '200':
+          description: Guideline compliance
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/GuidelineResult'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+  /research/references:
+    post:
+      tags: [Research]
+      operationId: verifyResearchReferences
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ResearchTextRequest'}
+      responses:
+        '200':
+          description: Reference verification
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ReferenceResult'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+  /research/figures:
+    post:
+      tags: [Research]
+      operationId: generateResearchFigure
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/FigureRequest'}
+      responses:
+        '200':
+          description: Generated SVG figure
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/FigureDraft'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+
+  /admin/stats:
+    get:
+      tags: [Admin]
+      operationId: getAdminStats
+      responses:
+        '200':
+          description: Account statistics
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminStats'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /admin/users:
+    get:
+      tags: [Admin]
+      operationId: listAdminUsers
+      parameters:
+        - in: query
+          name: search
+          schema: {type: string, maxLength: 200}
+        - in: query
+          name: status
+          schema: {$ref: '#/components/schemas/AccountStatus'}
+        - in: query
+          name: role
+          schema: {$ref: '#/components/schemas/AccountRole'}
+      responses:
+        '200':
+          description: Filtered accounts
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminUsersResponse'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /admin/users/{userId}/status:
+    patch:
+      tags: [Admin]
+      operationId: setAdminUserStatus
+      parameters:
+        - $ref: '#/components/parameters/UserId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SetAccountStatusRequest'}
+      responses:
+        '200': {$ref: '#/components/responses/EmptyResponse'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /admin/users/{userId}/password-reset:
+    post:
+      tags: [Admin]
+      operationId: requestAdminPasswordReset
+      parameters:
+        - $ref: '#/components/parameters/UserId'
+      responses:
+        '202':
+          description: Reset email queued
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PasswordResetResponse'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /admin/users/{userId}/revoke-sessions:
+    post:
+      tags: [Admin]
+      operationId: revokeAdminUserSessions
+      parameters:
+        - $ref: '#/components/parameters/UserId'
+      responses:
+        '200': {$ref: '#/components/responses/EmptyResponse'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /admin/audit-logs:
+    get:
+      tags: [Admin]
+      operationId: listAdminAuditLogs
+      parameters:
+        - in: query
+          name: limit
+          schema: {type: integer, minimum: 1, maximum: 200, default: 50}
+        - in: query
+          name: cursor
+          schema: {type: string}
+      responses:
+        '200':
+          description: Newest audit events first
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminAuditLogsResponse'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    ProjectId:
+      in: path
+      name: projectId
+      required: true
+      schema: {type: string, minLength: 1}
+    NodeId:
+      in: path
+      name: nodeId
+      required: true
+      schema: {type: string, minLength: 1}
+    MemberId:
+      in: path
+      name: memberId
+      required: true
+      schema: {type: string, minLength: 1}
+    InvitationId:
+      in: path
+      name: invitationId
+      required: true
+      schema: {type: string, minLength: 1}
+    InvitationToken:
+      in: path
+      name: token
+      required: true
+      schema: {type: string, minLength: 20}
+    JobId:
+      in: path
+      name: jobId
+      required: true
+      schema: {type: string, minLength: 1}
+    UserId:
+      in: path
+      name: userId
+      required: true
+      schema: {type: string, minLength: 1}
+    IdempotencyKey:
+      in: header
+      name: Idempotency-Key
+      required: false
+      schema: {type: string, minLength: 8, maxLength: 128}
+  responses:
+    RegisterResponse:
+      description: Account created
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/RegisterResponse'}
+    EmptyResponse:
+      description: Operation completed
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/EmptyObject'}
+    BadRequest: {$ref: '#/components/responses/Error400'}
+    Unauthorized: {$ref: '#/components/responses/Error401'}
+    Forbidden: {$ref: '#/components/responses/Error403'}
+    NotFound: {$ref: '#/components/responses/Error404'}
+    Conflict: {$ref: '#/components/responses/Error409'}
+    Gone: {$ref: '#/components/responses/Error410'}
+    Locked: {$ref: '#/components/responses/Error423'}
+    PayloadTooLarge: {$ref: '#/components/responses/Error413'}
+    UnprocessableEntity: {$ref: '#/components/responses/Error422'}
+    TooManyRequests: {$ref: '#/components/responses/Error429'}
+    Error400:
+      description: Invalid request
+      content: {application/json: {schema: {$ref: '#/components/schemas/ErrorResponse'}}}
+    Error401:
+      description: Authentication required or token invalid
+      content: {application/json: {schema: {$ref: '#/components/schemas/ErrorResponse'}}}
+    Error403:
+      description: Authenticated but not allowed
+      content: {application/json: {schema: {$ref: '#/components/schemas/ErrorResponse'}}}
+    Error404:
+      description: Resource not found
+      content: {application/json: {schema: {$ref: '#/components/schemas/ErrorResponse'}}}
+    Error409:
+      description: Resource state conflict
+      content: {application/json: {schema: {$ref: '#/components/schemas/ErrorResponse'}}}
+    Error410:
+      description: Token or invitation expired
+      content: {application/json: {schema: {$ref: '#/components/schemas/ErrorResponse'}}}
+    Error413:
+      description: Payload too large
+      content: {application/json: {schema: {$ref: '#/components/schemas/ErrorResponse'}}}
+    Error422:
+      description: Semantically invalid input
+      content: {application/json: {schema: {$ref: '#/components/schemas/ErrorResponse'}}}
+    Error423:
+      description: Account is banned
+      content: {application/json: {schema: {$ref: '#/components/schemas/ErrorResponse'}}}
+    Error429:
+      description: Rate limit exceeded
+      headers:
+        Retry-After: {schema: {type: integer}}
+      content: {application/json: {schema: {$ref: '#/components/schemas/ErrorResponse'}}}
+  schemas:
+    EmptyObject:
+      type: object
+      maxProperties: 0
+    ErrorResponse:
+      type: object
+      required: [success, code, message]
+      properties:
+        success: {type: boolean, const: false}
+        code: {type: string, examples: [PROJECT_FORBIDDEN]}
+        message: {type: string}
+        details: {}
+        requestId: {type: string}
+    RegisterRequest:
+      type: object
+      additionalProperties: false
+      required: [fullName, email, password]
+      properties:
+        fullName: {type: string, minLength: 2, maxLength: 120}
+        email: {type: string, format: email, maxLength: 254}
+        password: {type: string, minLength: 8, maxLength: 128}
+    RegisterResponse:
+      type: object
+      required: [success, message, userId]
+      properties:
+        success: {type: boolean, const: true}
+        message: {type: string}
+        userId: {type: string}
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      required: [email, password]
+      properties:
+        email: {type: string, format: email}
+        password: {type: string, minLength: 1, maxLength: 128}
+    LoginResponse:
+      type: object
+      required: [success, message, accessToken, refreshToken, userId]
+      properties:
+        success: {type: boolean, const: true}
+        message: {type: string}
+        accessToken: {type: string}
+        refreshToken: {type: string}
+        userId: {type: string}
+    RefreshRequest:
+      type: object
+      additionalProperties: false
+      required: [refreshToken]
+      properties:
+        refreshToken: {type: string, minLength: 20}
+    RefreshResponse:
+      type: object
+      required: [accessToken, refreshToken]
+      properties:
+        accessToken: {type: string}
+        refreshToken: {type: string}
+    ForgotPasswordRequest:
+      type: object
+      additionalProperties: false
+      required: [email]
+      properties:
+        email: {type: string, format: email}
+    ResetPasswordRequest:
+      type: object
+      additionalProperties: false
+      required: [token, password]
+      properties:
+        token: {type: string, minLength: 20}
+        password: {type: string, minLength: 8, maxLength: 128}
+    MessageResponse:
+      type: object
+      required: [success, message]
+      properties:
+        success: {type: boolean}
+        message: {type: string}
+        resetUrl: {type: string, format: uri, description: Development only; never return in production.}
+    User:
+      type: object
+      required: [id, first_name, last_name, email, role]
+      properties:
+        id: {type: string}
+        first_name: {type: string}
+        last_name: {type: string}
+        email: {type: string, format: email}
+        role: {$ref: '#/components/schemas/AccountRole'}
+    UserProfileResponse:
+      type: object
+      required: [success, message, data]
+      properties:
+        success: {type: boolean, const: true}
+        message: {type: string}
+        data: {$ref: '#/components/schemas/User'}
+    UpdateProfileRequest:
+      type: object
+      additionalProperties: false
+      required: [firstName, lastName]
+      properties:
+        firstName: {type: string, minLength: 1, maxLength: 60}
+        lastName: {type: string, minLength: 1, maxLength: 60}
+
+    ProjectRole: {type: string, enum: [owner, editor, viewer]}
+    EditableProjectRole: {type: string, enum: [editor, viewer]}
+    ProjectStatus: {type: string, enum: [active, archived, trashed]}
+    ProjectSummary:
+      type: object
+      required: [id, title, lastModified]
+      properties:
+        id: {type: string}
+        title: {type: string}
+        pdfUrl: {type: string, format: uri}
+        lastModified: {type: string, format: date-time}
+        status: {$ref: '#/components/schemas/ProjectStatus'}
+        access: {type: string, enum: [owner, shared]}
+        ownerName: {type: string}
+        role: {$ref: '#/components/schemas/ProjectRole'}
+    ProjectListResponse:
+      type: object
+      required: [projects]
+      properties:
+        projects:
+          type: array
+          items: {$ref: '#/components/schemas/ProjectSummary'}
+    CreateProjectRequest:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 160}
+    CreateProjectResponse:
+      type: object
+      required: [projectId]
+      properties:
+        projectId: {type: string}
+    ProjectDetail:
+      type: object
+      required: [id, title, rootNodeId, createdAt, updatedAt]
+      properties:
+        id: {type: string}
+        title: {type: string}
+        rootNodeId: {type: string}
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+        mainNodeId: {type: string}
+        currentUserRole: {$ref: '#/components/schemas/ProjectRole'}
+        ownerName: {type: string}
+    RenameProjectRequest:
+      type: object
+      additionalProperties: false
+      required: [title]
+      properties:
+        title: {type: string, minLength: 1, maxLength: 160}
+    SetMainEntryRequest:
+      type: object
+      additionalProperties: false
+      required: [nodeId]
+      properties:
+        nodeId: {type: string}
+    SetProjectStatusRequest:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status: {$ref: '#/components/schemas/ProjectStatus'}
+    ProjectNode:
+      type: object
+      required: [id, name, type, parentId]
+      properties:
+        id: {type: string}
+        name: {type: string}
+        type: {type: string, enum: [file, folder, project, asset]}
+        parentId: {type: string, description: Empty for the root node.}
+        content: {type: string}
+        path: {type: string}
+        url: {type: string, format: uri}
+        assetUrl: {type: string, format: uri}
+    ProjectTreeResponse:
+      type: object
+      required: [nodes]
+      properties:
+        nodes: {type: array, items: {$ref: '#/components/schemas/ProjectNode'}}
+    CreateNodeRequest:
+      type: object
+      additionalProperties: false
+      required: [name, type]
+      properties:
+        name: {type: string, minLength: 1, maxLength: 255}
+        type: {type: string, enum: [file, folder]}
+        parentId: {type: string}
+    CreateNodeResponse:
+      type: object
+      required: [nodeId]
+      properties:
+        nodeId: {type: string}
+    RenameNodeRequest:
+      type: object
+      additionalProperties: false
+      required: [newName]
+      properties:
+        newName: {type: string, minLength: 1, maxLength: 255}
+    FileContentResponse:
+      type: object
+      required: [nodeId, fileName, content, pdfUrl, lastError]
+      properties:
+        nodeId: {type: string}
+        fileName: {type: string}
+        content: {type: string}
+        pdfUrl: {type: string}
+        lastError: {type: string}
+        revision: {type: integer, minimum: 0}
+    UpdateFileRequest:
+      type: object
+      additionalProperties: false
+      required: [content]
+      properties:
+        content: {type: string}
+        baseRevision: {type: integer, minimum: 0}
+    UploadAssetResponse:
+      type: object
+      required: [nodeId, name, path]
+      properties:
+        nodeId: {type: string}
+        name: {type: string}
+        path: {type: string}
+    CompileRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        force: {type: boolean, default: false}
+        sourceRevision: {type: integer, minimum: 0, description: Optional optimistic collaboration revision.}
+    CompileResponse:
+      type: object
+      required: [jobId, status]
+      properties:
+        jobId: {type: string}
+        status: {type: string, enum: [Queued]}
+    CompileJob:
+      type: object
+      required: [jobId, projectId, status, createdAt, updatedAt]
+      properties:
+        jobId: {type: string}
+        projectId: {type: string}
+        sourceRevision: {type: integer, minimum: 0}
+        status: {type: string, enum: [queued, running, succeeded, failed, cancelled]}
+        pdfUrl: {type: string, format: uri}
+        log: {type: string}
+        errorCode: {type: string}
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+
+    InvitationStatus: {type: string, enum: [pending, accepted, declined, expired, revoked]}
+    ProjectMember:
+      type: object
+      required: [id, userId, name, email, role, joinedAt]
+      properties:
+        id: {type: string}
+        userId: {type: string}
+        name: {type: string}
+        email: {type: string, format: email}
+        role: {$ref: '#/components/schemas/ProjectRole'}
+        joinedAt: {type: string, format: date-time}
+    ProjectMembersResponse:
+      type: object
+      required: [currentUserRole, members]
+      properties:
+        currentUserRole: {$ref: '#/components/schemas/ProjectRole'}
+        members: {type: array, items: {$ref: '#/components/schemas/ProjectMember'}}
+    ProjectInvitation:
+      type: object
+      required: [id, email, role, status, invitedByName, createdAt, expiresAt]
+      properties:
+        id: {type: string}
+        email: {type: string, format: email}
+        role: {$ref: '#/components/schemas/EditableProjectRole'}
+        status: {$ref: '#/components/schemas/InvitationStatus'}
+        invitedByName: {type: string}
+        createdAt: {type: string, format: date-time}
+        expiresAt: {type: string, format: date-time}
+        inviteUrl: {type: string, format: uri, description: Development only; production sends email.}
+    ProjectInvitationsResponse:
+      type: object
+      required: [invitations]
+      properties:
+        invitations: {type: array, items: {$ref: '#/components/schemas/ProjectInvitation'}}
+    CreateInvitationRequest:
+      type: object
+      additionalProperties: false
+      required: [email, role]
+      properties:
+        email: {type: string, format: email}
+        role: {$ref: '#/components/schemas/EditableProjectRole'}
+    UpdateMemberRoleRequest:
+      type: object
+      additionalProperties: false
+      required: [role]
+      properties:
+        role: {$ref: '#/components/schemas/EditableProjectRole'}
+    InvitationDetails:
+      type: object
+      required: [projectId, projectTitle, inviterName, email, role, status, expiresAt]
+      properties:
+        projectId: {type: string}
+        projectTitle: {type: string}
+        inviterName: {type: string}
+        email: {type: string, format: email}
+        role: {$ref: '#/components/schemas/EditableProjectRole'}
+        status: {$ref: '#/components/schemas/InvitationStatus'}
+        expiresAt: {type: string, format: date-time}
+    InvitationActionResponse:
+      type: object
+      required: [projectId, status]
+      properties:
+        projectId: {type: string}
+        status: {type: string, enum: [accepted, declined]}
+    CollaborationTokenResponse:
+      type: object
+      required: [token]
+      properties:
+        token: {type: string}
+        expiresAt: {type: string, format: date-time}
+        user:
+          type: object
+          required: [id, name]
+          properties:
+            id: {type: string}
+            name: {type: string}
+    CollaborationFlushResponse:
+      type: object
+      required: [revision]
+      properties:
+        revision: {type: integer, minimum: 0}
+
+    AiRiskLevel: {type: string, enum: [low, medium, high]}
+    AiDetectRequest:
+      type: object
+      additionalProperties: false
+      required: [text]
+      properties:
+        text: {type: string, minLength: 1, maxLength: 200000}
+        projectId: {type: string}
+        nodeId: {type: string}
+    AiSentence:
+      type: object
+      required: [id, text, start, end, line, score, level]
+      properties:
+        id: {type: integer}
+        text: {type: string}
+        start: {type: integer, minimum: 0}
+        end: {type: integer, minimum: 0}
+        line: {type: integer, minimum: 1}
+        score: {type: number, minimum: 0, maximum: 100}
+        level: {$ref: '#/components/schemas/AiRiskLevel'}
+        suggestion: {type: string}
+    AiDetectionResult:
+      type: object
+      required: [overallScore, level, sentences, wordCount, analyzedAt]
+      properties:
+        overallScore: {type: number, minimum: 0, maximum: 100}
+        level: {$ref: '#/components/schemas/AiRiskLevel'}
+        sentences: {type: array, items: {$ref: '#/components/schemas/AiSentence'}}
+        wordCount: {type: integer, minimum: 0}
+        analyzedAt: {type: string, format: date-time}
+    AiDetectionResponse:
+      type: object
+      required: [success, message, data]
+      properties:
+        success: {type: boolean, const: true}
+        message: {type: string}
+        data: {$ref: '#/components/schemas/AiDetectionResult'}
+
+    FindingSeverity: {type: string, enum: [info, warning, critical]}
+    ResearchTextRequest:
+      type: object
+      additionalProperties: false
+      required: [text]
+      properties:
+        text: {type: string, minLength: 1, maxLength: 500000}
+        projectId: {type: string}
+        nodeId: {type: string}
+    ReviewFinding:
+      type: object
+      required: [id, category, title, detail, severity, line, excerpt]
+      properties:
+        id: {type: string}
+        category: {type: string}
+        title: {type: string}
+        detail: {type: string}
+        severity: {$ref: '#/components/schemas/FindingSeverity'}
+        line: {type: integer, minimum: 1}
+        excerpt: {type: string}
+        suggestion: {type: string}
+        replacement: {type: string}
+    ReviewerResult:
+      type: object
+      required: [role, name, focus, score, summary, findings]
+      properties:
+        role: {type: string, enum: [grammar, academic-style, structure]}
+        name: {type: string}
+        focus: {type: string}
+        score: {type: number, minimum: 0, maximum: 100}
+        summary: {type: string}
+        findings: {type: array, items: {$ref: '#/components/schemas/ReviewFinding'}}
+    ReviewResult:
+      type: object
+      required: [runId, overallScore, decision, summary, reviewers, analyzedAt]
+      properties:
+        runId: {type: string}
+        overallScore: {type: number, minimum: 0, maximum: 100}
+        decision: {type: string, enum: [ready, minor-revision, major-revision]}
+        summary: {type: string}
+        reviewers: {type: array, items: {$ref: '#/components/schemas/ReviewerResult'}}
+        analyzedAt: {type: string, format: date-time}
+    PlagiarismMatch:
+      type: object
+      required: [id, similarity, line, excerpt, matchedText, sourceTitle, sourceType]
+      properties:
+        id: {type: string}
+        similarity: {type: number, minimum: 0, maximum: 100}
+        line: {type: integer, minimum: 1}
+        excerpt: {type: string}
+        matchedText: {type: string}
+        sourceTitle: {type: string}
+        sourceType: {type: string, enum: [paper, web, repository]}
+    PlagiarismResult:
+      type: object
+      required: [similarityScore, originalityScore, scannedWords, matches, analyzedAt]
+      properties:
+        similarityScore: {type: number, minimum: 0, maximum: 100}
+        originalityScore: {type: number, minimum: 0, maximum: 100}
+        scannedWords: {type: integer, minimum: 0}
+        matches: {type: array, items: {$ref: '#/components/schemas/PlagiarismMatch'}}
+        analyzedAt: {type: string, format: date-time}
+    GuidelineUploadRequest:
+      type: object
+      additionalProperties: false
+      required: [text, guidelineFile]
+      properties:
+        text: {type: string, minLength: 1, maxLength: 500000}
+        projectId: {type: string}
+        nodeId: {type: string}
+        guidelineFile: {type: string, format: binary}
+    GuidelineRule:
+      type: object
+      required: [id, category, requirement, status, severity, evidence]
+      properties:
+        id: {type: string}
+        category: {type: string}
+        requirement: {type: string}
+        status: {type: string, enum: [pass, warning, fail]}
+        severity: {$ref: '#/components/schemas/FindingSeverity'}
+        evidence: {type: string}
+    GuidelineResult:
+      type: object
+      required: [guidelineName, venueName, complianceScore, decision, rules, analyzedAt]
+      properties:
+        guidelineName: {type: string}
+        venueName: {type: string}
+        complianceScore: {type: number, minimum: 0, maximum: 100}
+        decision: {type: string, enum: [eligible, needs-review, reject-risk]}
+        rules: {type: array, items: {$ref: '#/components/schemas/GuidelineRule'}}
+        analyzedAt: {type: string, format: date-time}
+    ReferenceRecord:
+      type: object
+      required: [id, citationKey, title, authors, year, line, status, confidence, issues]
+      properties:
+        id: {type: string}
+        citationKey: {type: string}
+        title: {type: string}
+        authors: {type: string}
+        year: {type: string}
+        doi: {type: string}
+        line: {type: integer, minimum: 1}
+        status: {type: string, enum: [verified, mismatch, not-found]}
+        confidence: {type: number, minimum: 0, maximum: 100}
+        issues: {type: array, items: {type: string}}
+    ReferenceResult:
+      type: object
+      required: [total, verified, mismatch, notFound, references, analyzedAt]
+      properties:
+        total: {type: integer, minimum: 0}
+        verified: {type: integer, minimum: 0}
+        mismatch: {type: integer, minimum: 0}
+        notFound: {type: integer, minimum: 0}
+        references: {type: array, items: {$ref: '#/components/schemas/ReferenceRecord'}}
+        analyzedAt: {type: string, format: date-time}
+    FigureRequest:
+      type: object
+      additionalProperties: false
+      required: [prompt, layout, palette]
+      properties:
+        prompt: {type: string, minLength: 1, maxLength: 4000}
+        layout: {type: string, enum: [pipeline, cycle, architecture]}
+        palette: {type: string, enum: [blue, green, violet]}
+        projectId: {type: string}
+    FigureDraft:
+      type: object
+      required: [id, title, prompt, caption, palette, layout, svg, createdAt]
+      properties:
+        id: {type: string}
+        title: {type: string}
+        prompt: {type: string}
+        caption: {type: string}
+        palette: {type: string, enum: [blue, green, violet]}
+        layout: {type: string, enum: [pipeline, cycle, architecture]}
+        svg: {type: string, description: Sanitized SVG markup.}
+        createdAt: {type: string, format: date-time}
+
+    AccountStatus: {type: string, enum: [active, banned]}
+    AccountRole: {type: string, enum: [user, admin]}
+    AdminUser:
+      type: object
+      required: [id, firstName, lastName, email, role, status, createdAt]
+      properties:
+        id: {type: string}
+        firstName: {type: string}
+        lastName: {type: string}
+        email: {type: string, format: email}
+        role: {$ref: '#/components/schemas/AccountRole'}
+        status: {$ref: '#/components/schemas/AccountStatus'}
+        createdAt: {type: string, format: date-time}
+        lastLoginAt: {type: string, format: date-time}
+        bannedAt: {type: string, format: date-time}
+        bannedUntil: {type: string, format: date-time}
+        banReason: {type: string}
+    AdminStats:
+      type: object
+      required: [totalUsers, activeUsers, bannedUsers, administrators]
+      properties:
+        totalUsers: {type: integer, minimum: 0}
+        activeUsers: {type: integer, minimum: 0}
+        bannedUsers: {type: integer, minimum: 0}
+        administrators: {type: integer, minimum: 0}
+    AdminUsersResponse:
+      type: object
+      required: [users]
+      properties:
+        users: {type: array, items: {$ref: '#/components/schemas/AdminUser'}}
+    SetAccountStatusRequest:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status: {$ref: '#/components/schemas/AccountStatus'}
+        reason: {type: string, maxLength: 500}
+        bannedUntil: {type: string, format: date-time}
+    PasswordResetResponse:
+      type: object
+      required: [sentTo, expiresAt]
+      properties:
+        sentTo: {type: string, format: email}
+        expiresAt: {type: string, format: date-time}
+    AdminAuditLog:
+      type: object
+      required: [id, action, actorName, actorEmail, targetUserId, targetName, targetEmail, createdAt]
+      properties:
+        id: {type: string}
+        action: {type: string, enum: [account.banned, account.unbanned, password_reset.requested, sessions.revoked]}
+        actorName: {type: string}
+        actorEmail: {type: string, format: email}
+        targetUserId: {type: string}
+        targetName: {type: string}
+        targetEmail: {type: string, format: email}
+        detail: {type: string}
+        createdAt: {type: string, format: date-time}
+    AdminAuditLogsResponse:
+      type: object
+      required: [logs]
+      properties:
+        logs: {type: array, items: {$ref: '#/components/schemas/AdminAuditLog'}}
+        nextCursor: {type: string}

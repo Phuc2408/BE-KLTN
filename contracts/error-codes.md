@@ -1,0 +1,37 @@
+# Error code contract
+
+Every non-2xx JSON response follows `ErrorResponse` in `openapi.yaml`. The FE
+should branch on `code`, not localized `message` text.
+
+| HTTP | Code | Meaning |
+|---:|---|---|
+| 400 | `VALIDATION_FAILED` | Request body, query, path, or upload is invalid. |
+| 401 | `AUTH_INVALID_CREDENTIALS` | Email/password is incorrect. |
+| 401 | `AUTH_ACCESS_TOKEN_INVALID` | Access token is missing, expired, or invalid. |
+| 401 | `AUTH_REFRESH_TOKEN_INVALID` | Refresh token is expired, revoked, or invalid. |
+| 401 | `AUTH_REFRESH_TOKEN_REUSED` | A rotated refresh token was reused; revoke the token family. |
+| 403 | `PROJECT_FORBIDDEN` | Current user lacks the required project role. |
+| 403 | `ADMIN_REQUIRED` | Current user is not an active administrator. |
+| 404 | `USER_NOT_FOUND` | Requested account does not exist. |
+| 404 | `PROJECT_NOT_FOUND` | Project is absent or intentionally hidden from the caller. |
+| 404 | `NODE_NOT_FOUND` | File/folder/asset does not exist in the scoped project. |
+| 404 | `INVITATION_NOT_FOUND` | Invitation token or invitation ID is unknown. |
+| 404 | `COMPILE_JOB_NOT_FOUND` | Compile job is unknown in the scoped project. |
+| 409 | `EMAIL_ALREADY_EXISTS` | Registration email is already registered. |
+| 409 | `NODE_NAME_CONFLICT` | A sibling already uses the requested name. |
+| 409 | `PROJECT_STATE_CONFLICT` | Operation is invalid for archived/trashed/deleted project state. |
+| 409 | `FILE_REVISION_CONFLICT` | `baseRevision` is older than canonical content. |
+| 409 | `INVITATION_ALREADY_RESOLVED` | Invitation was already accepted/declined/revoked. |
+| 409 | `MEMBER_ALREADY_EXISTS` | Invitee is already a project member. |
+| 410 | `PASSWORD_RESET_EXPIRED` | Reset token is expired or was already consumed. |
+| 410 | `INVITATION_EXPIRED` | Invitation has expired. |
+| 413 | `UPLOAD_TOO_LARGE` | Asset or guideline file exceeds the configured limit. |
+| 422 | `INVALID_MAIN_ENTRY` | Selected node is not a compilable `.tex` file in the project. |
+| 423 | `ACCOUNT_BANNED` | Account is banned, optionally until a supplied time. |
+| 429 | `RATE_LIMITED` | Caller exceeded endpoint quota; honor `Retry-After`. |
+| 500 | `INTERNAL_ERROR` | Unexpected error; include `requestId`, never internal stack details. |
+| 503 | `DEPENDENCY_UNAVAILABLE` | Compile, AI, storage, or realtime dependency is unavailable. |
+
+`details` may contain structured field errors or safe metadata. It must never
+contain passwords, bearer/refresh/reset/invitation tokens, database errors,
+stack traces, filesystem paths, or cloud credentials.

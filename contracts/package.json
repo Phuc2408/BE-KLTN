@@ -1,0 +1,16 @@
+{
+  "name": "@kltn/api-contracts",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "validate": "node scripts/validate-contracts.mjs",
+    "lint": "redocly lint openapi.yaml"
+  },
+  "dependencies": {
+    "yaml": "^2.8.1"
+  },
+  "devDependencies": {
+    "@redocly/cli": "2.51.2"
+  }
+}

@@ -1,0 +1,122 @@
+asyncapi: 3.0.0
+info:
+  title: KLTN LaTeX Studio Realtime Collaboration
+  version: 1.0.0
+  description: >-
+    Binary Yjs synchronization exposed through a Hocuspocus-compatible WebSocket
+    server. The browser never connects to MongoDB. It connects to this server,
+    which authorizes the room and persists Yjs updates through backend storage.
+defaultContentType: application/octet-stream
+servers:
+  local:
+    host: localhost:1234
+    pathname: /collaboration
+    protocol: ws
+    description: Local collaboration server
+    security:
+      - $ref: '#/components/securitySchemes/collaborationToken'
+channels:
+  projectFile:
+    address: /collaboration
+    title: Project file document
+    description: >-
+      The Hocuspocus provider sends the document name and token during its binary
+      handshake. Document names must be project:{projectId}:file:{nodeId}. The
+      server derives userId and project scope from the signed token; it never
+      trusts IDs supplied by the browser without matching token claims.
+    messages:
+      yjsSync:
+        $ref: '#/components/messages/YjsSync'
+      awareness:
+        $ref: '#/components/messages/Awareness'
+operations:
+  receiveDocumentFrames:
+    action: receive
+    channel:
+      $ref: '#/channels/projectFile'
+    summary: Server receives Yjs sync and awareness frames from a browser.
+    messages:
+      - $ref: '#/channels/projectFile/messages/yjsSync'
+      - $ref: '#/channels/projectFile/messages/awareness'
+  sendDocumentFrames:
+    action: send
+    channel:
+      $ref: '#/channels/projectFile'
+    summary: Server broadcasts authorized document and awareness frames.
+    messages:
+      - $ref: '#/channels/projectFile/messages/yjsSync'
+      - $ref: '#/channels/projectFile/messages/awareness'
+components:
+  securitySchemes:
+    collaborationToken:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: >-
+        Supplied through the Hocuspocus authentication message, not as a MongoDB
+        credential. Obtain it from POST /api/projects/{projectId}/collaboration-token.
+  messages:
+    YjsSync:
+      name: yjsSync
+      title: Yjs document synchronization frame
+      summary: Hocuspocus/Yjs binary sync protocol payload.
+      contentType: application/octet-stream
+      payload:
+        type: string
+        format: binary
+      x-yjs-message-types: [sync-step-1, sync-step-2, update]
+    Awareness:
+      name: awareness
+      title: Ephemeral collaborator presence frame
+      summary: Yjs awareness state; never persisted as document content.
+      contentType: application/octet-stream
+      payload:
+        type: string
+        format: binary
+      x-awareness-user-shape:
+        type: object
+        required: [id, name, color, colorLight]
+        properties:
+          id: {type: string}
+          name: {type: string}
+          color: {type: string, pattern: '^#[0-9A-Fa-f]{6}$'}
+          colorLight: {type: string}
+x-hocuspocus:
+  protocolCompatibility: '@hocuspocus/provider'
+  documentNamePattern: '^project:([^:]+):file:([^:]+)$'
+  authentication:
+    tokenClaims:
+      required: [sub, projectId, role, exp, jti]
+      properties:
+        sub: {type: string, description: User ID}
+        projectId: {type: string}
+        role: {type: string, enum: [owner, editor, viewer]}
+        exp: {type: integer}
+        jti: {type: string}
+    scopeMapping:
+      owner: read-write
+      editor: read-write
+      viewer: readonly
+    maximumLifetimeSeconds: 300
+  persistence:
+    load: >-
+      On first room access, load the compacted Yjs snapshot plus later updates.
+      If no Yjs state exists, seed one Y.Text named content from the canonical
+      plain-text file content.
+    store: >-
+      Append updates durably and compact them into a snapshot. Acknowledge the
+      client only after the configured durability boundary is met.
+    flush: >-
+      POST /api/projects/{projectId}/collaboration/flush waits for all active file
+      rooms, materializes Y.Text(content) to canonical file storage, and returns
+      a monotonically increasing project revision.
+  lifecycle:
+    idleRoomTimeoutSeconds: 300
+    heartbeatIntervalSeconds: 30
+    maximumFrameBytes: 1048576
+  closeCodes:
+    '4001': Authentication token is missing or invalid.
+    '4003': User cannot access the project/file or attempted a readonly update.
+    '4004': Project or file does not exist.
+    '4008': Rate or size limit exceeded.
+    '4010': Collaboration server is temporarily unavailable.
