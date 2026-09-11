@@ -1,0 +1,62 @@
+# Local infrastructure
+
+This Compose stack provides development-only infrastructure. Application
+services will be added after they have a runnable implementation and Dockerfile.
+
+## Requirements
+
+- Docker Desktop with Docker Compose v2
+- At least 4 GB of memory available to Docker
+
+## Start
+
+From the repository root:
+
+```powershell
+node deploy/local/validate-config.mjs
+Copy-Item deploy/local/.env.example deploy/local/.env
+docker compose --env-file deploy/local/.env -f deploy/local/compose.yaml config
+docker compose --env-file deploy/local/.env -f deploy/local/compose.yaml up -d
+docker compose --env-file deploy/local/.env -f deploy/local/compose.yaml ps
+```
+
+## Local endpoints
+
+| Dependency | Host endpoint | Container endpoint |
+|---|---|---|
+| PostgreSQL | `localhost:5432` | `postgres:5432` |
+| MongoDB | `localhost:27017` | `mongodb:27017` |
+| Redis | `localhost:6379` | `redis:6379` |
+| MinIO S3 API | `http://localhost:9000` | `http://minio:9000` |
+| MinIO console | `http://localhost:9001` | N/A |
+| Mailpit SMTP | `localhost:1025` | `mailpit:1025` |
+| Mailpit web UI | `http://localhost:8025` | `http://mailpit:8025` |
+
+Services running on the host use the host endpoints. Services running inside
+Compose use the container endpoints and Docker DNS names.
+
+## Persistence and reset
+
+Named volumes preserve data across ordinary restarts:
+
+```powershell
+docker compose --env-file deploy/local/.env -f deploy/local/compose.yaml down
+```
+
+Database initialization scripts run only when their data volumes are first
+created. To intentionally erase all local infrastructure data and initialize it
+again:
+
+```powershell
+docker compose --env-file deploy/local/.env -f deploy/local/compose.yaml down -v
+```
+
+The `-v` operation permanently deletes local PostgreSQL, MongoDB, Redis, MinIO,
+and Mailpit data. Do not run it against a Compose project containing important
+data.
+
+## Local credentials
+
+The committed `.env.example` contains development-only values. Copy it to the
+ignored `.env` file and change values locally when needed. Staging and production
+must use an external secret manager and must never reuse these credentials.

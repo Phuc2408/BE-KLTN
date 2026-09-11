@@ -92,10 +92,7 @@ BE-KLTN/
 ├── .github/
 │   ├── workflows/
 │   └── CODEOWNERS
-├── pnpm-workspace.yaml
 ├── go.work
-├── Taskfile.yml
-├── package.json
 ├── .env.example
 ├── .gitignore
 └── README.md
@@ -244,10 +241,11 @@ services/ai-research-service/
    directory and must never contain business logic.
 5. `libs` contains technical capabilities only. Domain entities such as `User`,
    `Project`, or `Member` must not be shared libraries.
-6. Every service owns its dependency lockfile, migrations, tests, Dockerfile,
+6. Every service owns its dependency manifest and lockfile, migrations, tests, Dockerfile,
    `.env.example`, and operational README.
-7. Root tooling orchestrates native tools; it does not replace them. TypeScript
-   uses pnpm, Go uses Go modules, and Python uses uv/pyproject.
+7. Each service uses its native tools. TypeScript services use npm with their own
+   `package.json` and `package-lock.json`, Go uses Go modules, and Python uses
+   uv/pyproject. Docker Compose coordinates the complete local stack.
 8. `Dockerfile` builds one service. Compose, Kubernetes, Helm, and Terraform
    belong under `deploy`.
 9. Secrets and real `.env` files must never be committed.
