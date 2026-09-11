@@ -1,7 +1,8 @@
 # Local infrastructure
 
-This Compose stack provides development-only infrastructure. Application
-services will be added after they have a runnable implementation and Dockerfile.
+This Compose stack provides development-only infrastructure and runnable
+application services as they are implemented. It currently includes the NestJS
+identity service.
 
 ## Requirements
 
@@ -24,6 +25,7 @@ docker compose --env-file deploy/local/.env -f deploy/local/compose.yaml ps
 
 | Dependency | Host endpoint | Container endpoint |
 |---|---|---|
+| Identity service | `http://localhost:3001` | `http://identity-service:3001` |
 | PostgreSQL | `localhost:5432` | `postgres:5432` |
 | MongoDB | `localhost:27017` | `mongodb:27017` |
 | Redis | `localhost:6379` | `redis:6379` |

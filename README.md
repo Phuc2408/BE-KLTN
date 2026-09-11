@@ -16,3 +16,8 @@ through versioned contracts. A service must not read another service's database.
 
 See [deploy/local/README.md](deploy/local/README.md) to run PostgreSQL, MongoDB,
 Redis, MinIO, and Mailpit with Docker Compose.
+
+The first application service is available under
+[`services/identity-service`](services/identity-service). It implements the
+contracted authentication, refresh-session, password-reset, and profile flows
+with NestJS and PostgreSQL.

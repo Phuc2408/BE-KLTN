@@ -24,7 +24,15 @@ const missingVariables = [...referencedVariables].filter(
   (variable) => !definedVariables.has(variable),
 );
 
-const requiredServices = ['postgres', 'mongodb', 'redis', 'minio', 'minio-init', 'mailpit'];
+const requiredServices = [
+  'identity-service',
+  'postgres',
+  'mongodb',
+  'redis',
+  'minio',
+  'minio-init',
+  'mailpit',
+];
 const missingServices = requiredServices.filter(
   (service) => !compose.includes(`  ${service}:\n`),
 );

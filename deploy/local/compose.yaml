@@ -1,6 +1,46 @@
 name: kltn-local
 
 services:
+  identity-service:
+    build:
+      context: ../../services/identity-service
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      NODE_ENV: development
+      PORT: 3001
+      DATABASE_HOST: postgres
+      DATABASE_PORT: 5432
+      DATABASE_NAME: ${IDENTITY_DB_NAME:?IDENTITY_DB_NAME is required}
+      DATABASE_USER: ${IDENTITY_DB_USER:?IDENTITY_DB_USER is required}
+      DATABASE_PASSWORD: ${IDENTITY_DB_PASSWORD:?IDENTITY_DB_PASSWORD is required}
+      DATABASE_SSL: "false"
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?JWT_ACCESS_SECRET is required}
+      JWT_ACCESS_TTL_SECONDS: ${JWT_ACCESS_TTL_SECONDS:?JWT_ACCESS_TTL_SECONDS is required}
+      REFRESH_TOKEN_TTL_DAYS: ${REFRESH_TOKEN_TTL_DAYS:?REFRESH_TOKEN_TTL_DAYS is required}
+      PASSWORD_RESET_TTL_MINUTES: ${PASSWORD_RESET_TTL_MINUTES:?PASSWORD_RESET_TTL_MINUTES is required}
+      JWT_ISSUER: ${JWT_ISSUER:?JWT_ISSUER is required}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:?JWT_AUDIENCE is required}
+      FRONTEND_URL: ${FRONTEND_URL:?FRONTEND_URL is required}
+      RETURN_PASSWORD_RESET_URL: "true"
+      CORS_ORIGINS: ${CORS_ORIGINS:?CORS_ORIGINS is required}
+    ports:
+      - "127.0.0.1:${IDENTITY_SERVICE_PORT:?IDENTITY_SERVICE_PORT is required}:3001"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - fetch('http://localhost:3001/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 15s
+    networks: [backend]
+
   postgres:
     image: postgres:17.11-alpine3.24
     restart: unless-stopped
