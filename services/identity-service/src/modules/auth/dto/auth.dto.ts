@@ -59,17 +59,3 @@ export class ResetPasswordRequestDto {
   @MaxLength(128)
   password!: string;
 }
-
-export class UpdateProfileRequestDto {
-  @Transform(trim)
-  @IsString()
-  @MinLength(1)
-  @MaxLength(60)
-  firstName!: string;
-
-  @Transform(trim)
-  @IsString()
-  @MinLength(1)
-  @MaxLength(60)
-  lastName!: string;
-}

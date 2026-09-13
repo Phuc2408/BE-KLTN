@@ -1,29 +1,17 @@
 import { randomUUID } from 'node:crypto';
-import { HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import type { Account } from '../domain/account';
-import { isAccountBanned } from '../domain/account';
-import {
-  IDENTITY_REPOSITORY,
-  type ClientContext,
-  type IdentityRepository,
-} from '../domain/identity.repository';
-import { PasswordHasher } from '../infrastructure/security/password-hasher';
-import { TokenService } from '../infrastructure/security/token.service';
-import { ApiException } from '../../../shared/http/api-exception';
-
-interface PublicUser {
-  id: string;
-  first_name: string;
-  last_name: string;
-  email: string;
-  role: 'user' | 'admin';
-}
+import { AccountOrmEntity, isAccountBanned } from '../../database/entities/account.orm-entity';
+import { ApiException } from '../../shared/http/api-exception';
+import type { ClientContext } from '../../shared/http/client-context';
+import { AuthRepository } from './auth.repository';
+import { PasswordHasher } from './password-hasher';
+import { TokenService } from './token.service';
 
 @Injectable()
-export class IdentityService {
+export class AuthService {
   constructor(
-    @Inject(IDENTITY_REPOSITORY) private readonly repository: IdentityRepository,
+    private readonly repository: AuthRepository,
     private readonly passwordHasher: PasswordHasher,
     private readonly tokens: TokenService,
     private readonly config: ConfigService,
@@ -34,7 +22,7 @@ export class IdentityService {
     email: string;
     password: string;
   }): Promise<{ success: true; message: string; userId: string }> {
-    const { firstName, lastName } = this.splitFullName(input.fullName);
+    const { firstName, lastName } = splitFullName(input.fullName);
     const account = await this.repository.createAccount({
       email: input.email.trim().toLowerCase(),
       passwordHash: await this.passwordHasher.hash(input.password),
@@ -100,11 +88,10 @@ export class IdentityService {
   ): Promise<{ accessToken: string; refreshToken: string }> {
     const now = new Date();
     const refreshToken = this.tokens.generateOpaqueToken();
-    const nextSessionId = randomUUID();
     const result = await this.repository.rotateRefreshSession({
       currentTokenHash: this.tokens.hashOpaqueToken(currentRefreshToken),
       next: {
-        id: nextSessionId,
+        id: randomUUID(),
         tokenHash: this.tokens.hashOpaqueToken(refreshToken),
         expiresAt: this.tokens.refreshExpiresAt(now),
         context,
@@ -202,7 +189,8 @@ export class IdentityService {
     return { success: true, message: 'Password changed; all sessions were revoked' };
   }
 
-  async authenticateAccessToken(token: string): Promise<Account> {
+  /** Used by `AccessTokenGuard` to resolve the caller on every guarded route. */
+  async authenticateAccessToken(token: string): Promise<AccountOrmEntity> {
     try {
       const payload = await this.tokens.verifyAccessToken(token);
       if (payload.typ !== 'access' || !payload.sub) throw new Error('Unexpected token type');
@@ -220,24 +208,7 @@ export class IdentityService {
     }
   }
 
-  profile(account: Account): { success: true; message: string; data: PublicUser } {
-    return { success: true, message: 'Profile retrieved', data: this.toPublicUser(account) };
-  }
-
-  async updateProfile(
-    accountId: string,
-    firstName: string,
-    lastName: string,
-  ): Promise<{ success: true; message: string; data: PublicUser }> {
-    const account = await this.repository.updateProfile(
-      accountId,
-      firstName.trim(),
-      lastName.trim(),
-    );
-    return { success: true, message: 'Profile updated', data: this.toPublicUser(account) };
-  }
-
-  private assertAccountAvailable(account: Account): void {
+  private assertAccountAvailable(account: AccountOrmEntity): void {
     if (isAccountBanned(account)) throw this.bannedException(account.bannedUntil);
   }
 
@@ -246,19 +217,9 @@ export class IdentityService {
       bannedUntil: bannedUntil?.toISOString() ?? null,
     });
   }
+}
 
-  private splitFullName(fullName: string): { firstName: string; lastName: string } {
-    const parts = fullName.trim().split(/\s+/);
-    return { firstName: parts.shift()!, lastName: parts.join(' ') };
-  }
-
-  private toPublicUser(account: Account): PublicUser {
-    return {
-      id: account.id,
-      first_name: account.firstName,
-      last_name: account.lastName,
-      email: account.email,
-      role: account.role,
-    };
-  }
+function splitFullName(fullName: string): { firstName: string; lastName: string } {
+  const parts = fullName.trim().split(/\s+/);
+  return { firstName: parts.shift()!, lastName: parts.join(' ') };
 }

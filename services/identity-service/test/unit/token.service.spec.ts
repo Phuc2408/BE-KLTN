@@ -1,7 +1,7 @@
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
-import type { Account } from '../../src/modules/identity/domain/account';
-import { TokenService } from '../../src/modules/identity/infrastructure/security/token.service';
+import type { AccountOrmEntity } from '../../src/database/entities/account.orm-entity';
+import { TokenService } from '../../src/modules/auth/token.service';
 
 describe('TokenService', () => {
   const values: Record<string, unknown> = {
@@ -21,7 +21,7 @@ describe('TokenService', () => {
   const service = new TokenService(new JwtService(), config);
 
   it('issues and verifies an access token', async () => {
-    const account: Account = {
+    const account: AccountOrmEntity = {
       id: '68bd8cb5-ab3e-4a47-88ac-4879f16af23f',
       email: 'user@example.com',
       passwordHash: 'not-returned',

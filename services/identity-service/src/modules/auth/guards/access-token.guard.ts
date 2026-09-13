@@ -1,12 +1,12 @@
 import { CanActivate, ExecutionContext, HttpStatus, Injectable } from '@nestjs/common';
 import type { Request } from 'express';
-import { IdentityService } from '../../application/identity.service';
-import { ApiException } from '../../../../shared/http/api-exception';
-import type { AuthenticatedRequest } from './current-account.decorator';
+import { AuthService } from '../auth.service';
+import { ApiException } from '../../../shared/http/api-exception';
+import type { AuthenticatedRequest } from '../decorators/current-account.decorator';
 
 @Injectable()
 export class AccessTokenGuard implements CanActivate {
-  constructor(private readonly identityService: IdentityService) {}
+  constructor(private readonly authService: AuthService) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<Request & Partial<AuthenticatedRequest>>();
@@ -19,7 +19,7 @@ export class AccessTokenGuard implements CanActivate {
       );
     }
 
-    request.account = await this.identityService.authenticateAccessToken(token);
+    request.account = await this.authService.authenticateAccessToken(token);
     return true;
   }
 }

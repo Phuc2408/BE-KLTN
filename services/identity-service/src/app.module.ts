@@ -5,8 +5,9 @@ import { AccountOrmEntity } from './database/entities/account.orm-entity';
 import { AuditEventOrmEntity } from './database/entities/audit-event.orm-entity';
 import { PasswordResetTokenOrmEntity } from './database/entities/password-reset-token.orm-entity';
 import { RefreshSessionOrmEntity } from './database/entities/refresh-session.orm-entity';
-import { IdentityModule } from './modules/identity/identity.module';
-import { HealthController } from './modules/health/health.controller';
+import { AuthModule } from './modules/auth/auth.module';
+import { HealthModule } from './modules/health/health.module';
+import { UsersModule } from './modules/users/users.module';
 import { configuration, validateEnvironment } from './shared/config/environment';
 
 @Module({
@@ -39,8 +40,9 @@ import { configuration, validateEnvironment } from './shared/config/environment'
         retryDelay: 1_000,
       }),
     }),
-    IdentityModule,
+    AuthModule,
+    UsersModule,
+    HealthModule,
   ],
-  controllers: [HealthController],
 })
 export class AppModule {}

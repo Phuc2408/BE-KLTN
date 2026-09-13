@@ -1,4 +1,4 @@
-import { PasswordHasher } from '../../src/modules/identity/infrastructure/security/password-hasher';
+import { PasswordHasher } from '../../src/modules/auth/password-hasher';
 
 describe('PasswordHasher', () => {
   const hasher = new PasswordHasher();

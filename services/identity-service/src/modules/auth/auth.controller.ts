@@ -1,0 +1,66 @@
+import { Body, Controller, HttpCode, HttpStatus, Post, Req, UseGuards } from '@nestjs/common';
+import type { AccountOrmEntity } from '../../database/entities/account.orm-entity';
+import { clientContext, type ContextualRequest } from '../../shared/http/client-context';
+import { AuthService } from './auth.service';
+import { CurrentAccount } from './decorators/current-account.decorator';
+import {
+  ForgotPasswordRequestDto,
+  LoginRequestDto,
+  RefreshRequestDto,
+  RegisterRequestDto,
+  ResetPasswordRequestDto,
+} from './dto/auth.dto';
+import { AccessTokenGuard } from './guards/access-token.guard';
+
+@Controller('auth')
+export class AuthController {
+  constructor(private readonly authService: AuthService) {}
+
+  @Post('register')
+  async register(@Body() input: RegisterRequestDto): Promise<unknown> {
+    return this.authService.register(input);
+  }
+
+  @Post('login')
+  @HttpCode(HttpStatus.OK)
+  async login(@Body() input: LoginRequestDto, @Req() request: ContextualRequest): Promise<unknown> {
+    return this.authService.login(input.email, input.password, clientContext(request));
+  }
+
+  @Post('refresh')
+  @HttpCode(HttpStatus.OK)
+  async refresh(
+    @Body() input: RefreshRequestDto,
+    @Req() request: ContextualRequest,
+  ): Promise<unknown> {
+    return this.authService.refresh(input.refreshToken, clientContext(request));
+  }
+
+  @Post('logout')
+  @UseGuards(AccessTokenGuard)
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async logout(
+    @Body() input: RefreshRequestDto,
+    @CurrentAccount() account: AccountOrmEntity,
+  ): Promise<void> {
+    await this.authService.logout(input.refreshToken, account.id);
+  }
+
+  @Post('forgot-password')
+  @HttpCode(HttpStatus.ACCEPTED)
+  async forgotPassword(
+    @Body() input: ForgotPasswordRequestDto,
+    @Req() request: ContextualRequest,
+  ): Promise<unknown> {
+    return this.authService.forgotPassword(input.email, clientContext(request));
+  }
+
+  @Post('reset-password')
+  @HttpCode(HttpStatus.OK)
+  async resetPassword(
+    @Body() input: ResetPasswordRequestDto,
+    @Req() request: ContextualRequest,
+  ): Promise<unknown> {
+    return this.authService.resetPassword(input.token, input.password, clientContext(request));
+  }
+}

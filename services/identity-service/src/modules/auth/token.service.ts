@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
-import type { Account, AccountRole } from '../../domain/account';
+import type { AccountOrmEntity, AccountRole } from '../../database/entities/account.orm-entity';
 
 export interface AccessTokenPayload {
   sub: string;
@@ -19,7 +19,7 @@ export class TokenService {
     private readonly config: ConfigService,
   ) {}
 
-  async issueAccessToken(account: Account, sessionId: string): Promise<string> {
+  async issueAccessToken(account: AccountOrmEntity, sessionId: string): Promise<string> {
     return this.jwt.signAsync(
       {
         email: account.email,

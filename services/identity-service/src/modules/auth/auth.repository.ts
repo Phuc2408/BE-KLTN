@@ -1,28 +1,38 @@
+import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { DataSource, IsNull } from 'typeorm';
-import { randomUUID } from 'node:crypto';
-import { AccountOrmEntity } from '../../../../database/entities/account.orm-entity';
-import { AuditEventOrmEntity } from '../../../../database/entities/audit-event.orm-entity';
-import { PasswordResetTokenOrmEntity } from '../../../../database/entities/password-reset-token.orm-entity';
-import { RefreshSessionOrmEntity } from '../../../../database/entities/refresh-session.orm-entity';
-import type { Account } from '../../domain/account';
-import { isAccountBanned } from '../../domain/account';
-import type {
-  IdentityRepository,
-  NewRefreshSession,
-  RefreshRotationResult,
-  RotatedRefreshSession,
-} from '../../domain/identity.repository';
+import { AccountOrmEntity, isAccountBanned } from '../../database/entities/account.orm-entity';
+import { AuditEventOrmEntity } from '../../database/entities/audit-event.orm-entity';
+import { PasswordResetTokenOrmEntity } from '../../database/entities/password-reset-token.orm-entity';
+import { RefreshSessionOrmEntity } from '../../database/entities/refresh-session.orm-entity';
+import type { ClientContext } from '../../shared/http/client-context';
+
+export interface NewRefreshSession {
+  id: string;
+  familyId: string;
+  accountId: string;
+  tokenHash: string;
+  expiresAt: Date;
+  context: ClientContext;
+}
+
+export type RotatedRefreshSession = Omit<NewRefreshSession, 'familyId' | 'accountId'>;
+
+export type RefreshRotationResult =
+  | { kind: 'rotated'; account: AccountOrmEntity; sessionId: string }
+  | { kind: 'invalid' }
+  | { kind: 'reused' }
+  | { kind: 'banned'; bannedUntil: Date | null };
 
 @Injectable()
-export class TypeormIdentityRepository implements IdentityRepository {
+export class AuthRepository {
   constructor(private readonly dataSource: DataSource) {}
 
-  async findAccountByEmail(email: string): Promise<Account | null> {
+  async findAccountByEmail(email: string): Promise<AccountOrmEntity | null> {
     return this.dataSource.getRepository(AccountOrmEntity).findOneBy({ email });
   }
 
-  async findAccountById(id: string): Promise<Account | null> {
+  async findAccountById(id: string): Promise<AccountOrmEntity | null> {
     return this.dataSource.getRepository(AccountOrmEntity).findOneBy({ id });
   }
 
@@ -31,13 +41,12 @@ export class TypeormIdentityRepository implements IdentityRepository {
     passwordHash: string;
     firstName: string;
     lastName: string;
-    role?: 'user' | 'admin';
-  }): Promise<Account | null> {
+  }): Promise<AccountOrmEntity | null> {
     const repository = this.dataSource.getRepository(AccountOrmEntity);
     try {
-      return await repository.save(repository.create({ ...input, role: input.role ?? 'user' }));
+      return await repository.save(repository.create({ ...input, role: 'user' }));
     } catch (error: unknown) {
-      if (this.isUniqueViolation(error)) return null;
+      if (isUniqueViolation(error)) return null;
       throw error;
     }
   }
@@ -46,17 +55,25 @@ export class TypeormIdentityRepository implements IdentityRepository {
     await this.dataSource.getRepository(AccountOrmEntity).update(accountId, { lastLoginAt: at });
   }
 
-  async updateProfile(accountId: string, firstName: string, lastName: string): Promise<Account> {
-    const repository = this.dataSource.getRepository(AccountOrmEntity);
-    await repository.update(accountId, { firstName, lastName });
-    return repository.findOneByOrFail({ id: accountId });
-  }
-
   async createRefreshSession(input: NewRefreshSession): Promise<void> {
     const repository = this.dataSource.getRepository(RefreshSessionOrmEntity);
-    await repository.save(repository.create(this.toRefreshEntity(input)));
+    await repository.save(
+      repository.create({
+        id: input.id,
+        familyId: input.familyId,
+        accountId: input.accountId,
+        tokenHash: input.tokenHash,
+        expiresAt: input.expiresAt,
+        ipAddress: input.context.ipAddress?.slice(0, 64) ?? null,
+        userAgent: input.context.userAgent?.slice(0, 500) ?? null,
+      }),
+    );
   }
 
+  /**
+   * Rotation is single-use: presenting an already-rotated token means the token
+   * leaked, so the whole family is revoked instead of issuing a new pair.
+   */
   async rotateRefreshSession(input: {
     currentTokenHash: string;
     next: RotatedRefreshSession;
@@ -136,7 +153,7 @@ export class TypeormIdentityRepository implements IdentityRepository {
     tokenHash: string;
     expiresAt: Date;
     now: Date;
-    context: { requestId?: string };
+    context: ClientContext;
   }): Promise<void> {
     await this.dataSource.transaction(async (manager) => {
       const resets = manager.getRepository(PasswordResetTokenOrmEntity);
@@ -165,7 +182,7 @@ export class TypeormIdentityRepository implements IdentityRepository {
     tokenHash: string;
     passwordHash: string;
     now: Date;
-    context: { requestId?: string };
+    context: ClientContext;
   }): Promise<boolean> {
     return this.dataSource.transaction(async (manager) => {
       const resets = manager.getRepository(PasswordResetTokenOrmEntity);
@@ -173,8 +190,9 @@ export class TypeormIdentityRepository implements IdentityRepository {
         where: { tokenHash: input.tokenHash },
         lock: { mode: 'pessimistic_write' },
       });
-      if (!reset || reset.consumedAt || reset.expiresAt.getTime() <= input.now.getTime())
+      if (!reset || reset.consumedAt || reset.expiresAt.getTime() <= input.now.getTime()) {
         return false;
+      }
 
       await manager.getRepository(AccountOrmEntity).update(reset.accountId, {
         passwordHash: input.passwordHash,
@@ -194,28 +212,16 @@ export class TypeormIdentityRepository implements IdentityRepository {
       return true;
     });
   }
+}
 
-  private toRefreshEntity(input: NewRefreshSession): Partial<RefreshSessionOrmEntity> {
-    return {
-      id: input.id,
-      familyId: input.familyId,
-      accountId: input.accountId,
-      tokenHash: input.tokenHash,
-      expiresAt: input.expiresAt,
-      ipAddress: input.context.ipAddress?.slice(0, 64) ?? null,
-      userAgent: input.context.userAgent?.slice(0, 500) ?? null,
-    };
-  }
-
-  private isUniqueViolation(error: unknown): boolean {
-    return (
-      typeof error === 'object' &&
-      error !== null &&
-      'driverError' in error &&
-      typeof error.driverError === 'object' &&
-      error.driverError !== null &&
-      'code' in error.driverError &&
-      error.driverError.code === '23505'
-    );
-  }
+function isUniqueViolation(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'driverError' in error &&
+    typeof error.driverError === 'object' &&
+    error.driverError !== null &&
+    'code' in error.driverError &&
+    error.driverError.code === '23505'
+  );
 }

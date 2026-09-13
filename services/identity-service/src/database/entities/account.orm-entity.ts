@@ -47,3 +47,14 @@ export class AccountOrmEntity {
   @UpdateDateColumn({ name: 'updated_at', type: 'timestamptz' })
   updatedAt!: Date;
 }
+
+/**
+ * A timed ban lapses without a write, so "banned" means the stored status plus
+ * a deadline that has not passed yet.
+ */
+export function isAccountBanned(account: AccountOrmEntity, now = new Date()): boolean {
+  return (
+    account.status === 'banned' &&
+    (account.bannedUntil === null || account.bannedUntil.getTime() > now.getTime())
+  );
+}
