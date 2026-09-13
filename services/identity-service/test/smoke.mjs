@@ -21,6 +21,15 @@ async function request(path, options = {}) {
   return body;
 }
 
+async function expectedFailure(path, options = {}) {
+  try {
+    await request(path, options);
+    return 'UNEXPECTED_SUCCESS';
+  } catch (error) {
+    return error.response?.code ?? 'UNEXPECTED_ERROR';
+  }
+}
+
 async function expectedError(path, body) {
   try {
     await request(path, { method: 'POST', body: JSON.stringify(body) });
@@ -81,6 +90,101 @@ const finalLogin = await request('/auth/login', {
   body: JSON.stringify({ email, password: 'ChangedPass456!' }),
 });
 
+// Administrator flows need a pre-promoted account: `npm run admin:grant -- <email>`.
+const adminEmail = process.env.IDENTITY_ADMIN_EMAIL;
+const adminPassword = process.env.IDENTITY_ADMIN_PASSWORD;
+let admin = { skipped: true };
+
+if (adminEmail && adminPassword) {
+  const adminLogin = await request('/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({ email: adminEmail, password: adminPassword }),
+  });
+  const adminAuth = { authorization: `Bearer ${adminLogin.accessToken}` };
+
+  const nonAdminCode = await expectedFailure('/admin/stats', {
+    headers: { authorization: `Bearer ${finalLogin.accessToken}` },
+  });
+  const stats = await request('/admin/stats', { headers: adminAuth });
+  const found = await request(`/admin/users?search=${encodeURIComponent(email)}`, {
+    headers: adminAuth,
+  });
+  const target = found.users.find((user) => user.email === email);
+
+  const selfBanCode = await expectedFailure(`/admin/users/${adminLogin.userId}/status`, {
+    method: 'PATCH',
+    headers: adminAuth,
+    body: JSON.stringify({ status: 'banned' }),
+  });
+  const unknownUserCode = await expectedFailure('/admin/users/not-a-uuid/status', {
+    method: 'PATCH',
+    headers: adminAuth,
+    body: JSON.stringify({ status: 'banned' }),
+  });
+  const pastDeadlineCode = await expectedFailure(`/admin/users/${target.id}/status`, {
+    method: 'PATCH',
+    headers: adminAuth,
+    body: JSON.stringify({ status: 'banned', bannedUntil: '2020-01-01T00:00:00.000Z' }),
+  });
+
+  await request(`/admin/users/${target.id}/status`, {
+    method: 'PATCH',
+    headers: adminAuth,
+    body: JSON.stringify({ status: 'banned', reason: 'Smoke test ban' }),
+  });
+  const bannedLoginCode = await expectedFailure('/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({ email, password: 'ChangedPass456!' }),
+  });
+
+  await request(`/admin/users/${target.id}/revoke-sessions`, {
+    method: 'POST',
+    headers: adminAuth,
+  });
+  const adminReset = await request(`/admin/users/${target.id}/password-reset`, {
+    method: 'POST',
+    headers: adminAuth,
+  });
+
+  await request(`/admin/users/${target.id}/status`, {
+    method: 'PATCH',
+    headers: adminAuth,
+    body: JSON.stringify({ status: 'active' }),
+  });
+  const unbannedLogin = await request('/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({ email, password: 'ChangedPass456!' }),
+  });
+
+  const firstPage = await request('/admin/audit-logs?limit=1', { headers: adminAuth });
+  const secondPage = firstPage.nextCursor
+    ? await request(
+        `/admin/audit-logs?limit=1&cursor=${encodeURIComponent(firstPage.nextCursor)}`,
+        { headers: adminAuth },
+      )
+    : { logs: [] };
+  const badCursorCode = await expectedFailure('/admin/audit-logs?cursor=bogus', {
+    headers: adminAuth,
+  });
+
+  admin = {
+    skipped: false,
+    nonAdminCode,
+    statsCounted: stats.totalUsers >= 1 && stats.administrators >= 1,
+    userFound: Boolean(target),
+    selfBanCode,
+    unknownUserCode,
+    pastDeadlineCode,
+    bannedLoginCode,
+    adminResetTarget: adminReset.sentTo === email,
+    unbanRestoresLogin: Boolean(unbannedLogin.accessToken),
+    auditPageSize: firstPage.logs.length,
+    auditPaginates: Boolean(firstPage.nextCursor) && secondPage.logs[0]?.id !== firstPage.logs[0]?.id,
+    auditHidesSecrets: firstPage.logs.every((log) => !JSON.stringify(log).includes('token')),
+    badCursorCode,
+  };
+}
+
 const results = {
   registered: registered.success === true,
   profileEmailMatches: profile.data.email === email,
@@ -90,6 +194,7 @@ const results = {
   tokenFamilyRevokedCode,
   passwordReset: reset.success === true,
   loginWithNewPassword: Boolean(finalLogin.accessToken),
+  admin,
 };
 
 const expected = {
@@ -102,6 +207,24 @@ const expected = {
   tokenFamilyRevokedCode: 'AUTH_REFRESH_TOKEN_INVALID',
   passwordReset: true,
   loginWithNewPassword: true,
+  admin: admin.skipped
+    ? { skipped: true }
+    : {
+        skipped: false,
+        nonAdminCode: 'ADMIN_REQUIRED',
+        statsCounted: true,
+        userFound: true,
+        selfBanCode: 'ACCOUNT_STATE_CONFLICT',
+        unknownUserCode: 'USER_NOT_FOUND',
+        pastDeadlineCode: 'VALIDATION_FAILED',
+        bannedLoginCode: 'ACCOUNT_BANNED',
+        adminResetTarget: true,
+        unbanRestoresLogin: true,
+        auditPageSize: 1,
+        auditPaginates: true,
+        auditHidesSecrets: true,
+        badCursorCode: 'VALIDATION_FAILED',
+      },
 };
 if (JSON.stringify(results) !== JSON.stringify(expected)) {
   throw new Error(`Smoke test assertions failed: ${JSON.stringify(results)}`);
