@@ -1,8 +1,9 @@
 # Identity service
 
 NestJS service responsible for accounts, credentials, access tokens, refresh
-sessions, password reset, and the current-user profile. It owns PostgreSQL
-database `identity_db` and does not read another service's database.
+sessions, password reset, the current-user profile, and administrator account
+controls. It owns PostgreSQL database `identity_db` and does not read another
+service's database.
 
 ## Public endpoints
 
@@ -16,6 +17,12 @@ All endpoints match `contracts/openapi.yaml`:
 - `POST /api/auth/reset-password`
 - `GET /api/users/profile`
 - `PATCH /api/users/profile`
+- `GET /api/admin/stats`
+- `GET /api/admin/users`
+- `PATCH /api/admin/users/{userId}/status`
+- `POST /api/admin/users/{userId}/password-reset`
+- `POST /api/admin/users/{userId}/revoke-sessions`
+- `GET /api/admin/audit-logs`
 - `GET /health`
 
 ## Run on the host
@@ -42,6 +49,33 @@ docker compose --env-file deploy/local/.env -f deploy/local/compose.yaml logs -f
 
 The service is available at `http://localhost:3001`.
 
+## Administrator access
+
+No HTTP endpoint grants the `admin` role. The first administrator is promoted
+by an operator with database access:
+
+```powershell
+npm run admin:grant -- operator@example.com
+```
+
+Administrator rights never imply project access; see
+`contracts/authorization.md`.
+
+## Module layout
+
+| Module | Owns |
+|---|---|
+| `auth` | credentials, access tokens, refresh sessions, password reset; exports `AccessTokenGuard` and `TokenService` |
+| `users` | current-user profile |
+| `admin` | administrator account controls and the audit log |
+| `health` | liveness probe |
+
+Each module holds its own `*.module.ts`, `*.controller.ts`, `*.service.ts`, and
+`*.repository.ts`. Services hold business rules, repositories hold SQL and
+transactions, and a controller never reaches a repository directly. `users` and
+`admin` import `AuthModule` for the bearer-token guard. See
+[ADR 0001](../../docs/adr/0001-flat-nestjs-module-layout.md).
+
 ## Security behavior
 
 - Passwords are stored as salted `scrypt` hashes.
@@ -52,6 +86,14 @@ The service is available at `http://localhost:3001`.
 - `RETURN_PASSWORD_RESET_URL` is for local development only and must be `false`
   outside development. Notification delivery will be delegated to the future
   notification service.
+- An administrator cannot ban their own account, which keeps at least one
+  active administrator in place.
+- Banning revokes every refresh session of the target account in the same
+  transaction.
+- Administrator actions write immutable `audit_events` rows holding actor,
+  target, request ID, and a sanitized detail snapshot, never tokens or secrets.
+- `GET /admin/users` is capped at 200 rows because the contract defines no
+  pagination for it.
 - TypeORM schema synchronization is disabled. Schema changes require migrations.
 
 ## Quality checks
