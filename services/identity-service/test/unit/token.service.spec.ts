@@ -29,6 +29,7 @@ describe('TokenService', () => {
       lastName: 'User',
       role: 'user',
       status: 'active',
+      bannedAt: null,
       bannedUntil: null,
       banReason: null,
       lastLoginAt: null,

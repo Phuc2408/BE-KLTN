@@ -17,6 +17,7 @@
     "test:cov": "jest --coverage --runInBand",
     "migration:run": "npm run build && npm run migration:run:prod",
     "migration:run:prod": "typeorm migration:run -d dist/database/data-source.js",
+    "admin:grant": "npm run build && node dist/database/cli/grant-admin.js",
     "migration:revert": "npm run build && typeorm migration:revert -d dist/database/data-source.js"
   },
   "dependencies": {

@@ -32,6 +32,9 @@ export class AccountOrmEntity {
   @Column({ type: 'varchar', length: 16, default: 'active' })
   status!: AccountStatus;
 
+  @Column({ name: 'banned_at', type: 'timestamptz', nullable: true })
+  bannedAt!: Date | null;
+
   @Column({ name: 'banned_until', type: 'timestamptz', nullable: true })
   bannedUntil!: Date | null;
 

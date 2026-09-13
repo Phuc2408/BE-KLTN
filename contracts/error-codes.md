@@ -18,6 +18,7 @@ should branch on `code`, not localized `message` text.
 | 404 | `INVITATION_NOT_FOUND` | Invitation token or invitation ID is unknown. |
 | 404 | `COMPILE_JOB_NOT_FOUND` | Compile job is unknown in the scoped project. |
 | 409 | `EMAIL_ALREADY_EXISTS` | Registration email is already registered. |
+| 409 | `ACCOUNT_STATE_CONFLICT` | Account status change is not allowed, e.g. an administrator banning themselves. |
 | 409 | `NODE_NAME_CONFLICT` | A sibling already uses the requested name. |
 | 409 | `PROJECT_STATE_CONFLICT` | Operation is invalid for archived/trashed/deleted project state. |
 | 409 | `FILE_REVISION_CONFLICT` | `baseRevision` is older than canonical content. |

@@ -5,6 +5,7 @@ import { AccountOrmEntity } from './database/entities/account.orm-entity';
 import { AuditEventOrmEntity } from './database/entities/audit-event.orm-entity';
 import { PasswordResetTokenOrmEntity } from './database/entities/password-reset-token.orm-entity';
 import { RefreshSessionOrmEntity } from './database/entities/refresh-session.orm-entity';
+import { AdminModule } from './modules/admin/admin.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { HealthModule } from './modules/health/health.module';
 import { UsersModule } from './modules/users/users.module';
@@ -42,6 +43,7 @@ import { configuration, validateEnvironment } from './shared/config/environment'
     }),
     AuthModule,
     UsersModule,
+    AdminModule,
     HealthModule,
   ],
 })
