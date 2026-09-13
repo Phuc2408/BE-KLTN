@@ -1,7 +1,7 @@
 # Polyglot repository structure
 
 Status: Accepted  
-Last updated: 2026-09-10
+Last updated: 2026-09-13
 
 ## Decision
 
@@ -119,56 +119,74 @@ clear scaling, security, ownership, or deployment requirement appears.
 
 ## TypeScript/NestJS service layout
 
+Services use the conventional NestJS layout: one directory per module, each
+holding its own module, controller, service, and repository. See
+[ADR 0001](../adr/0001-flat-nestjs-module-layout.md) for why the earlier
+four-layer (domain/application/infrastructure/presentation) layout was dropped.
+
 ```text
 services/identity-service/
 ├── src/
 │   ├── main.ts
 │   ├── app.module.ts
 │   ├── modules/
-│   │   └── auth/
-│   │       ├── domain/
-│   │       │   ├── entities/
-│   │       │   ├── value-objects/
-│   │       │   ├── events/
-│   │       │   └── repositories/
-│   │       ├── application/
-│   │       │   ├── commands/
-│   │       │   ├── queries/
-│   │       │   └── ports/
-│   │       ├── infrastructure/
-│   │       │   ├── persistence/
-│   │       │   ├── messaging/
-│   │       │   └── security/
-│   │       └── presentation/
-│   │           ├── http/
-│   │           └── grpc/
+│   │   ├── auth/
+│   │   │   ├── auth.module.ts
+│   │   │   ├── auth.controller.ts
+│   │   │   ├── auth.service.ts        # business rules
+│   │   │   ├── auth.repository.ts     # SQL and transactions
+│   │   │   ├── token.service.ts
+│   │   │   ├── password-hasher.ts
+│   │   │   ├── dto/
+│   │   │   ├── guards/
+│   │   │   └── decorators/
+│   │   ├── users/
+│   │   │   ├── users.module.ts
+│   │   │   ├── users.controller.ts
+│   │   │   ├── users.service.ts
+│   │   │   ├── users.repository.ts
+│   │   │   └── dto/
+│   │   ├── admin/
+│   │   │   ├── admin.module.ts
+│   │   │   ├── admin.controller.ts
+│   │   │   ├── admin.service.ts
+│   │   │   ├── admin.repository.ts
+│   │   │   ├── dto/
+│   │   │   └── guards/
+│   │   └── health/
+│   ├── database/
+│   │   ├── data-source.ts
+│   │   ├── entities/
+│   │   └── cli/
 │   ├── generated/
 │   └── shared/
 │       ├── config/
-│       ├── errors/
-│       └── logging/
+│       ├── http/
+│       └── validation.ts
 ├── migrations/
 ├── test/
 │   ├── unit/
 │   ├── integration/
 │   └── fixtures/
 ├── package.json
-├── project.json
 ├── tsconfig.json
 ├── Dockerfile
 ├── .env.example
 └── README.md
 ```
 
-Dependency direction:
+Layering rules inside a module:
 
 ```text
-presentation -> application -> domain
-                        ^
-                 infrastructure
+controller -> service -> repository -> database
 ```
 
-The domain layer must not import NestJS, TypeORM, Redis, gRPC, or a cloud SDK.
+A controller must not touch a repository directly, and a repository must not
+contain business rules. A module that needs another module's capability imports
+that module and uses what it exports; it must not reach into its files.
+
+Generated transport code stays under `generated` and must never contain
+business logic.
 
 ## Go service layout
 
@@ -249,7 +267,9 @@ services/ai-research-service/
 8. `Dockerfile` builds one service. Compose, Kubernetes, Helm, and Terraform
    belong under `deploy`.
 9. Secrets and real `.env` files must never be committed.
-10. Structural exceptions require an ADR under `docs/adr`.
+10. Structural exceptions require an ADR under `docs/adr`. See
+    [ADR 0001](../adr/0001-flat-nestjs-module-layout.md) for the NestJS module
+    layout decision.
 
 ## Naming conventions
 
