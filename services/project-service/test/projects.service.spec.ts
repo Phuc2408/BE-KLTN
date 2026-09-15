@@ -25,6 +25,8 @@ function project(role: ProjectRole): ProjectRow {
     updatedAt: new Date('2026-01-02T00:00:00.000Z'),
     role,
     ownerName: 'Project Owner',
+    lastPdfJobId: null,
+    lastCompileError: null,
   };
 }
 
@@ -44,6 +46,8 @@ function setup(role: ProjectRole | null): {
       assetCopies: [{ from: 'asset-a', to: 'asset-b' }],
     }),
     assetIds: jest.fn().mockResolvedValue(['asset-a']),
+    findMainNodeId: jest.fn(),
+    recordCompileResult: jest.fn(),
     delete: jest.fn(),
     rename: jest.fn(),
     setStatus: jest.fn(),

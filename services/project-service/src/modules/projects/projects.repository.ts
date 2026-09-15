@@ -17,6 +17,17 @@ export interface ProjectRow {
   updatedAt: Date;
   role: ProjectRole;
   ownerName: string;
+  /** Newest job that produced a PDF; kept when a later build fails. */
+  lastPdfJobId: string | null;
+  /** Error of the newest finished job, or null when it succeeded. */
+  lastCompileError: string | null;
+}
+
+export interface CompileResult {
+  jobId: string;
+  status: 'succeeded' | 'failed';
+  finishedAt: string;
+  error?: string;
 }
 
 export interface ProjectFilter {
@@ -33,7 +44,8 @@ export interface NodeRow {
 
 const PROJECT_COLUMNS = `
   p.id, p.title, p.status, root.id AS "rootNodeId", p.main_node_id AS "mainNodeId",
-  p.created_at AS "createdAt", p.updated_at AS "updatedAt", m.role, owner.name AS "ownerName"`;
+  p.created_at AS "createdAt", p.updated_at AS "updatedAt", m.role, owner.name AS "ownerName",
+  p.last_pdf_job_id AS "lastPdfJobId", p.last_compile_error AS "lastCompileError"`;
 
 const PROJECT_FROM = `
   FROM projects p
@@ -151,6 +163,36 @@ export class ProjectsRepository {
         .map((node) => ({ from: node.id, to: newIds.get(node.id)! }));
       return { projectId: project.id, assetCopies };
     });
+  }
+
+  /** The main entry of a project, whoever asks; `null` when the project does not exist. */
+  async findMainNodeId(projectId: string): Promise<{ mainNodeId: string | null } | null> {
+    const [row] = await this.dataSource.query<{ mainNodeId: string | null }[]>(
+      'SELECT main_node_id AS "mainNodeId" FROM projects WHERE id = $1',
+      [projectId],
+    );
+    return row ?? null;
+  }
+
+  /**
+   * Records a finished compile unless a newer one is already stored, so late or
+   * repeated reports cannot overwrite a newer build. Returns `false` when the
+   * project does not exist.
+   */
+  async recordCompileResult(projectId: string, result: CompileResult): Promise<boolean> {
+    const [row] = await this.dataSource.query<{ found: boolean }[]>(
+      `WITH recorded AS (
+         UPDATE projects
+         SET last_compile_job_id = $2::uuid,
+             last_compiled_at = $3::timestamptz,
+             last_compile_error = CASE WHEN $4::text = 'failed' THEN $5::text END,
+             last_pdf_job_id = CASE WHEN $4::text = 'succeeded' THEN $2::uuid ELSE last_pdf_job_id END
+         WHERE id = $1 AND (last_compiled_at IS NULL OR last_compiled_at < $3::timestamptz)
+       )
+       SELECT EXISTS (SELECT 1 FROM projects WHERE id = $1) AS found`,
+      [projectId, result.jobId, result.finishedAt, result.status, result.error ?? ''],
+    );
+    return row.found;
   }
 
   async assetIds(projectId: string): Promise<string[]> {

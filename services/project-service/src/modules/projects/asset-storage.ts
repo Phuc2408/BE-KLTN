@@ -7,6 +7,7 @@ import {
   PutObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3';
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { Injectable } from '@nestjs/common';
 import { readEnv } from '../../shared/env';
 
@@ -47,6 +48,16 @@ export class AssetStorage {
       if (error instanceof NoSuchKey) return null;
       throw error;
     }
+  }
+
+  /**
+   * A short-lived GET URL on the storage endpoint this service uses, which is
+   * only reachable from the backend network.
+   */
+  downloadUrl(nodeId: string, expiresInSeconds: number): Promise<string> {
+    return getSignedUrl(this.s3, new GetObjectCommand({ Bucket: this.bucket, Key: nodeId }), {
+      expiresIn: expiresInSeconds,
+    });
   }
 
   async copy(pairs: { from: string; to: string }[]): Promise<void> {

@@ -107,16 +107,18 @@ export class FilesService {
   }
 
   async getFile(projectId: string, userId: string, nodeId: string): Promise<unknown> {
-    await this.projects.requireRole(projectId, userId, ANY_ROLE);
+    const project = await this.projects.requireRole(projectId, userId, ANY_ROLE);
     const file = await this.requireNode(projectId, nodeId);
     if (file.type !== 'file') throw nodeNotFound();
     return {
       nodeId: file.id,
       fileName: file.name,
       content: file.content ?? '',
-      // Filled in once compile-service reports results.
-      pdfUrl: '',
-      lastError: '',
+      // The latest PDF stays visible after a failed build, next to that build's error.
+      pdfUrl: project.lastPdfJobId
+        ? `/projects/${project.id}/compilations/${project.lastPdfJobId}/pdf`
+        : '',
+      lastError: project.lastCompileError ?? '',
       revision: file.revision,
     };
   }

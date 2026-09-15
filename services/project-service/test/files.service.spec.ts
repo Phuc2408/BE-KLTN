@@ -42,6 +42,7 @@ function setup(
     get: jest.fn().mockResolvedValue(Readable.from(['bytes'])),
     copy: jest.fn(),
     remove: jest.fn(),
+    downloadUrl: jest.fn(),
   };
   const projects = new ProjectsService(
     { findForMember: jest.fn().mockResolvedValue(project) } as unknown as ProjectsRepository,
@@ -55,6 +56,7 @@ function setup(
     deleteNode: jest.fn(),
     assetIdsUnder: jest.fn().mockResolvedValue(['asset-1']),
     nodePath: jest.fn().mockResolvedValue('images/figure.png'),
+    listCompileSource: jest.fn(),
     updateFile: jest.fn().mockResolvedValue(true),
   };
   return {
@@ -264,6 +266,35 @@ describe('FilesService', () => {
     await service.deleteNode(PROJECT_ID, USER_ID, NODE_ID);
     expect(repository.assetIdsUnder).toHaveBeenCalledWith(PROJECT_ID, NODE_ID);
     expect(storage.remove).toHaveBeenCalledWith(['asset-1']);
+  });
+
+  it('points pdfUrl at the latest PDF and shows the latest error beside it', async () => {
+    const { service } = setup('viewer');
+    expect(await service.getFile(PROJECT_ID, USER_ID, NODE_ID)).toMatchObject({
+      pdfUrl: '',
+      lastError: '',
+    });
+
+    const withBuilds = new FilesService(
+      new ProjectsService(
+        {
+          findForMember: jest.fn().mockResolvedValue({
+            id: PROJECT_ID,
+            role: 'viewer',
+            status: 'active',
+            lastPdfJobId: 'job-ok',
+            lastCompileError: 'Undefined control sequence',
+          }),
+        } as unknown as ProjectsRepository,
+        {} as AssetStorage,
+      ),
+      { findNode: jest.fn().mockResolvedValue(node()) } as unknown as FilesRepository,
+      {} as AssetStorage,
+    );
+    expect(await withBuilds.getFile(PROJECT_ID, USER_ID, NODE_ID)).toMatchObject({
+      pdfUrl: `/projects/${PROJECT_ID}/compilations/job-ok/pdf`,
+      lastError: 'Undefined control sequence',
+    });
   });
 
   it('rejects a save based on an outdated revision', async () => {

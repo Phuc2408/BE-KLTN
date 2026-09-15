@@ -20,6 +20,13 @@ export interface FileRow {
   contentType: string | null;
 }
 
+export interface CompileSourceNode {
+  id: string;
+  type: 'file' | 'asset';
+  content: string | null;
+  path: string;
+}
+
 /** Every tree change also bumps the project's last-modified time. */
 const TOUCH_PROJECT = 'touched AS (UPDATE projects SET updated_at = now() WHERE id = $1)';
 
@@ -113,6 +120,22 @@ export class FilesRepository {
       [projectId, nodeId],
     );
     return rows.map((row) => row.id);
+  }
+
+  /** Every text file and asset of a project with its path from the root, for compiling. */
+  listCompileSource(projectId: string): Promise<CompileSourceNode[]> {
+    return this.dataSource.query<CompileSourceNode[]>(
+      `WITH RECURSIVE tree AS (
+         SELECT id, type, content, NULL::text AS path
+         FROM project_nodes WHERE project_id = $1 AND parent_id IS NULL
+         UNION ALL
+         SELECT child.id, child.type, child.content,
+                CASE WHEN tree.path IS NULL THEN child.name ELSE tree.path || '/' || child.name END
+         FROM project_nodes child JOIN tree ON child.parent_id = tree.id
+       )
+       SELECT id, type, content, path FROM tree WHERE type IN ('file', 'asset') ORDER BY path`,
+      [projectId],
+    );
   }
 
   /** Path from the project root, e.g. `images/figure.png`; used by \includegraphics. */

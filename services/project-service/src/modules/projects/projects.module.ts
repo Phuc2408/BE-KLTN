@@ -3,6 +3,8 @@ import { AssetStorage } from './asset-storage';
 import { FilesController } from './files.controller';
 import { FilesRepository } from './files.repository';
 import { FilesService } from './files.service';
+import { InternalController } from './internal.controller';
+import { InternalService } from './internal.service';
 import { ProjectsController } from './projects.controller';
 import { ProjectsRepository } from './projects.repository';
 import { ProjectsService } from './projects.service';
@@ -16,9 +18,11 @@ import { SharingService } from './sharing.service';
     FilesController,
     ProjectSharingController,
     InvitationsController,
+    InternalController,
   ],
   providers: [
     AssetStorage,
+    InternalService,
     ProjectsService,
     ProjectsRepository,
     FilesService,

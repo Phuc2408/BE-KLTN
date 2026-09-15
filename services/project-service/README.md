@@ -37,7 +37,21 @@ Implemented so far, matching `contracts/openapi.yaml`:
 - `GET /health`
 
 Not yet implemented: collaboration endpoints.
-`pdfUrl` and `lastError` on a file are empty until compile-service exists.
+
+## Internal API
+
+`contracts/internal/project-service.yaml` defines three routes for other
+services, served outside the `/api` prefix so api-gateway never proxies them:
+
+- `GET /internal/projects/{projectId}/members/{userId}`: role and project status
+- `GET /internal/projects/{projectId}/compile-source`: text files, short-lived
+  asset download URLs, and the main entry path
+- `PUT /internal/projects/{projectId}/compile-result`: latest finished compile
+
+Every call needs the shared `X-Internal-Token` (`INTERNAL_API_TOKEN`). A file's
+`pdfUrl` points at the newest job that produced a PDF and survives a later
+failed build, whose error is `lastError`; a result older than the stored one is
+ignored.
 
 ## Access rules
 
