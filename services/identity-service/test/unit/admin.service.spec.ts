@@ -321,7 +321,10 @@ describe('AdminService', () => {
   describe('listAuditLogs', () => {
     it('renders detail as text and exposes the next cursor', async () => {
       const { service, repository } = buildService();
-      const createdAt = new Date('2026-03-01T12:00:00.000Z');
+      const nextCursor = {
+        createdAt: '2026-03-01T12:00:00.000731Z',
+        id: '44444444-4444-4444-8444-444444444444',
+      };
       repository.page = {
         entries: [
           {
@@ -333,10 +336,10 @@ describe('AdminService', () => {
             targetName: 'Target User',
             targetEmail: 'target@example.com',
             detail: { reason: 'Spam', sessionsRevoked: 3 },
-            createdAt,
+            createdAt: new Date('2026-03-01T12:00:00.000Z'),
           },
         ],
-        nextCursor: { createdAt, id: '44444444-4444-4444-8444-444444444444' },
+        nextCursor,
       };
 
       const result = await service.listAuditLogs({ limit: 1 });
@@ -352,9 +355,7 @@ describe('AdminService', () => {
         detail: 'Spam; 3 session(s) revoked',
         createdAt: '2026-03-01T12:00:00.000Z',
       });
-      expect(result.nextCursor).toBe(
-        encodeAuditCursor({ createdAt, id: '44444444-4444-4444-8444-444444444444' }),
-      );
+      expect(result.nextCursor).toBe(encodeAuditCursor(nextCursor));
     });
 
     it('substitutes placeholders when an audited account is gone', async () => {
@@ -396,10 +397,10 @@ describe('AdminService', () => {
       expect(error.getStatus()).toBe(400);
     });
 
-    it('passes a decoded cursor through to the repository', async () => {
+    it('passes a decoded cursor through to the repository with microseconds intact', async () => {
       const { service, repository } = buildService();
       const cursor = {
-        createdAt: new Date('2026-03-01T12:00:00.000Z'),
+        createdAt: '2026-03-01T12:00:00.500900Z',
         id: '44444444-4444-4444-8444-444444444444',
       };
 

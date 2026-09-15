@@ -49,8 +49,14 @@ export interface AccountFilter {
   limit: number;
 }
 
+/**
+ * Keyset position in the audit log. `createdAt` is the exact Postgres value as a
+ * UTC string with six fractional digits. It must not pass through a JS `Date`:
+ * that truncates to milliseconds, and the `<` comparison would then skip every
+ * row sharing the boundary row's millisecond.
+ */
 export interface AuditCursor {
-  createdAt: Date;
+  createdAt: string;
   id: string;
 }
 
@@ -116,6 +122,7 @@ interface AuditRow {
   event_type: string;
   detail: Record<string, unknown> | null;
   created_at: Date;
+  cursor_created_at: string;
   target_account_id: string | null;
   actor_first_name: string | null;
   actor_last_name: string | null;
@@ -277,6 +284,8 @@ export class AdminRepository {
               event.event_type,
               event.detail,
               event.created_at,
+              to_char(event.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
+                AS cursor_created_at,
               event.target_account_id,
               actor.first_name AS actor_first_name,
               actor.last_name AS actor_last_name,
@@ -305,7 +314,9 @@ export class AdminRepository {
     return {
       entries: page.map((row) => toAuditEntry(row)),
       nextCursor:
-        rows.length > input.limit && last ? { createdAt: last.created_at, id: last.id } : null,
+        rows.length > input.limit && last
+          ? { createdAt: last.cursor_created_at, id: last.id }
+          : null,
     };
   }
 
