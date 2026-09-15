@@ -47,7 +47,18 @@ docker compose --env-file deploy/local/.env -f deploy/local/compose.yaml up -d -
 docker compose --env-file deploy/local/.env -f deploy/local/compose.yaml logs -f identity-service
 ```
 
-The service is available at `http://localhost:3001`.
+In Compose the service is internal: it publishes no port and is reachable only
+from the backend network. Call it through the gateway at
+`http://localhost:3000/api`, and run the smoke test the same way:
+
+```powershell
+$env:IDENTITY_BASE_URL = "http://localhost:3000/api"
+npm run test:smoke
+```
+
+`TRUST_PROXY_HOPS=1` makes session and audit records store the client address
+forwarded by the gateway instead of the gateway's own. Keep it `0` whenever the
+service is reachable without the gateway in front, or clients could forge it.
 
 ## Administrator access
 
