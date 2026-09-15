@@ -22,6 +22,9 @@ The first application service is available under
 contracted authentication, refresh-session, password-reset, and profile flows
 with NestJS and PostgreSQL.
 
+[`services/project-service`](services/project-service) owns projects, their
+file tree, and membership in PostgreSQL.
+
 The frontend talks only to [`services/api-gateway`](services/api-gateway) at
 `http://localhost:3000/api`. The gateway authenticates requests, applies rate
 limits, and forwards each request to the service that owns its path.
