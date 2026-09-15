@@ -21,3 +21,7 @@ The first application service is available under
 [`services/identity-service`](services/identity-service). It implements the
 contracted authentication, refresh-session, password-reset, and profile flows
 with NestJS and PostgreSQL.
+
+The frontend talks only to [`services/api-gateway`](services/api-gateway) at
+`http://localhost:3000/api`. The gateway authenticates requests, applies rate
+limits, and forwards each request to the service that owns its path.
