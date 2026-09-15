@@ -28,7 +28,8 @@ This matrix was derived from the services and types in `FE-KLTN/src` on
 | Asset | `POST /projects/assets` | Implemented | Switch to `POST /projects/{projectId}/assets`; multipart upload |
 | Asset | `GET /projects/assets/{nodeId}` | Implemented | Switch to `GET /projects/{projectId}/assets/{nodeId}`; streams bytes |
 | Compile | `POST /projects/compile` | Implemented | Switch to `POST /projects/{projectId}/compilations` |
-| Compile | `GET /projects/compile/{jobId}` | Missing | Add `GET /projects/{projectId}/compilations/{jobId}` |
+| Compile | `GET /projects/compile/{jobId}` | Missing | Add `GET /projects/{projectId}/compilations/{jobId}`; FE polls the job instead of file content |
+| Compile | PDF preview via `pdfUrl` in an iframe | Implemented | Add `GET /projects/{projectId}/compilations/{jobId}/pdf`; FE fetches it with the access token and shows an object URL |
 | Sharing | project members/invitations routes | Mock | Add owner/editor/viewer authorization |
 | Invitation | `/invitations/{token}` actions | Mock | Public lookup; authenticated accept/decline |
 | Realtime | collaboration token and flush | Mock | Add; see `asyncapi.yaml` |

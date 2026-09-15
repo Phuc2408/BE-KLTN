@@ -441,6 +441,25 @@ paths:
               schema: {$ref: '#/components/schemas/CompileJob'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
+  /projects/{projectId}/compilations/{jobId}/pdf:
+    get:
+      tags: [Compile]
+      operationId: getCompilePdf
+      description: >-
+        PDF produced by a succeeded job. Requires the access token like any other
+        project read, so a browser cannot load it directly in an iframe; fetch it
+        and display it through an object URL. See docs/adr/0002-compile-service.md.
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - $ref: '#/components/parameters/JobId'
+      responses:
+        '200':
+          description: Compiled PDF bytes
+          content:
+            application/pdf:
+              schema: {type: string, format: binary}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
 
   /projects/{projectId}/members:
     get:
@@ -1099,8 +1118,14 @@ components:
         nodeId: {type: string}
         fileName: {type: string}
         content: {type: string}
-        pdfUrl: {type: string}
-        lastError: {type: string}
+        pdfUrl:
+          type: string
+          description: >-
+            Relative path of the project's latest compiled PDF
+            (getCompilePdf), or empty when none exists.
+        lastError:
+          type: string
+          description: First error lines of the latest failed compile, or empty.
         revision: {type: integer, minimum: 0}
     UpdateFileRequest:
       type: object
@@ -1136,7 +1161,10 @@ components:
         projectId: {type: string}
         sourceRevision: {type: integer, minimum: 0}
         status: {type: string, enum: [queued, running, succeeded, failed, cancelled]}
-        pdfUrl: {type: string, format: uri}
+        pdfUrl:
+          type: string
+          format: uri-reference
+          description: Relative path of getCompilePdf; present only when status is succeeded.
         log: {type: string}
         errorCode: {type: string}
         createdAt: {type: string, format: date-time}

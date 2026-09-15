@@ -9,7 +9,7 @@ const requiredFrontendOperations = [
   'deleteProject', 'renameProject', 'cloneProject', 'setProjectMainEntry',
   'setProjectStatus', 'getProjectTree', 'createProjectNode', 'renameProjectNode',
   'deleteProjectNode', 'getFileContent', 'updateFileContent', 'uploadProjectAsset',
-  'getProjectAsset', 'compileProject', 'getCompileJob', 'listProjectMembers',
+  'getProjectAsset', 'compileProject', 'getCompileJob', 'getCompilePdf', 'listProjectMembers',
   'updateProjectMemberRole', 'removeProjectMember', 'listProjectInvitations',
   'inviteProjectMember', 'revokeProjectInvitation', 'getInvitationByToken',
   'acceptInvitation', 'declineInvitation', 'createCollaborationToken',
