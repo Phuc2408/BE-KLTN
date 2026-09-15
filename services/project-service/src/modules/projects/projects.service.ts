@@ -13,7 +13,7 @@ type Empty = Record<string, never>;
 
 export const ANY_ROLE: ProjectRole[] = ['owner', 'editor', 'viewer'];
 export const EDITORS: ProjectRole[] = ['owner', 'editor'];
-const OWNER: ProjectRole[] = ['owner'];
+export const OWNER: ProjectRole[] = ['owner'];
 
 export const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;

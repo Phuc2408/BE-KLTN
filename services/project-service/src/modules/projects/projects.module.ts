@@ -5,9 +5,24 @@ import { FilesService } from './files.service';
 import { ProjectsController } from './projects.controller';
 import { ProjectsRepository } from './projects.repository';
 import { ProjectsService } from './projects.service';
+import { InvitationsController, ProjectSharingController } from './sharing.controller';
+import { SharingRepository } from './sharing.repository';
+import { SharingService } from './sharing.service';
 
 @Module({
-  controllers: [ProjectsController, FilesController],
-  providers: [ProjectsService, ProjectsRepository, FilesService, FilesRepository],
+  controllers: [
+    ProjectsController,
+    FilesController,
+    ProjectSharingController,
+    InvitationsController,
+  ],
+  providers: [
+    ProjectsService,
+    ProjectsRepository,
+    FilesService,
+    FilesRepository,
+    SharingService,
+    SharingRepository,
+  ],
 })
 export class ProjectsModule {}

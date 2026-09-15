@@ -12,9 +12,11 @@ should branch on `code`, not localized `message` text.
 | 401 | `AUTH_REFRESH_TOKEN_REUSED` | A rotated refresh token was reused; revoke the token family. |
 | 403 | `PROJECT_FORBIDDEN` | Current user lacks the required project role. |
 | 403 | `ADMIN_REQUIRED` | Current user is not an active administrator. |
+| 403 | `INVITATION_EMAIL_MISMATCH` | Signed-in account's email differs from the invited email. |
 | 404 | `USER_NOT_FOUND` | Requested account does not exist. |
 | 404 | `PROJECT_NOT_FOUND` | Project is absent or intentionally hidden from the caller. |
 | 404 | `NODE_NOT_FOUND` | File/folder/asset does not exist in the scoped project. |
+| 404 | `MEMBER_NOT_FOUND` | Member is not part of the scoped project. |
 | 404 | `INVITATION_NOT_FOUND` | Invitation token or invitation ID is unknown. |
 | 404 | `COMPILE_JOB_NOT_FOUND` | Compile job is unknown in the scoped project. |
 | 404 | `ROUTE_NOT_FOUND` | Gateway only: no service owns the requested path. |
@@ -25,6 +27,7 @@ should branch on `code`, not localized `message` text.
 | 409 | `FILE_REVISION_CONFLICT` | `baseRevision` is older than canonical content. |
 | 409 | `INVITATION_ALREADY_RESOLVED` | Invitation was already accepted/declined/revoked. |
 | 409 | `MEMBER_ALREADY_EXISTS` | Invitee is already a project member. |
+| 409 | `MEMBER_STATE_CONFLICT` | Membership change is not allowed, e.g. demoting or removing the owner. |
 | 410 | `PASSWORD_RESET_EXPIRED` | Reset token is expired or was already consumed. |
 | 410 | `INVITATION_EXPIRED` | Invitation has expired. |
 | 413 | `UPLOAD_TOO_LARGE` | Asset or guideline file exceeds the configured limit. |
