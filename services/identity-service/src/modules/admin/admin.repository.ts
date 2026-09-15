@@ -3,6 +3,7 @@ import { Injectable } from '@nestjs/common';
 import { Brackets, DataSource, IsNull, type EntityManager } from 'typeorm';
 import {
   AccountOrmEntity,
+  isAccountBanned,
   type AccountRole,
   type AccountStatus,
 } from '../../database/entities/account.orm-entity';
@@ -200,7 +201,7 @@ export class AdminRepository {
       const banning = command.status === 'banned';
       await accounts.update(account.id, {
         status: command.status,
-        bannedAt: banning ? (account.bannedAt ?? command.now) : null,
+        bannedAt: resolveBannedAt(account, command.status, command.now),
         bannedUntil: banning ? command.bannedUntil : null,
         banReason: banning ? command.reason : null,
       });
@@ -377,6 +378,20 @@ function toAuditEntry(row: AuditRow): AuditEntry {
     detail,
     createdAt: row.created_at,
   };
+}
+
+/**
+ * Start time to store for a status change. Re-banning an account that is still
+ * banned keeps the original start, but a lapsed timed ban leaves a stale
+ * `banned_at` behind (lapsing performs no write), so it must not carry over.
+ */
+export function resolveBannedAt(
+  account: AccountOrmEntity,
+  status: AccountStatus,
+  now: Date,
+): Date | null {
+  if (status !== 'banned') return null;
+  return isAccountBanned(account, now) ? (account.bannedAt ?? now) : now;
 }
 
 function joinName(firstName: string | null, lastName: string | null): string | null {
