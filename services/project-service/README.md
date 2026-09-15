@@ -71,6 +71,7 @@ Roles follow `contracts/authorization.md`:
   `409 FILE_REVISION_CONFLICT`; a save without `baseRevision` always overwrites.
 - Archived and trashed projects are read-only (`409 PROJECT_STATE_CONFLICT`)
   until restored; status changes, deletion, and sharing still work.
+- Renaming or deleting the main entry so it is no longer a `.tex` file clears it.
 - Asset bytes live in the S3-compatible bucket `ASSETS_BUCKET` (MinIO locally),
   in an object named by the node id. Uploads are limited to 10 MB
   (`413 UPLOAD_TOO_LARGE`). The upload response's `path` is relative to the

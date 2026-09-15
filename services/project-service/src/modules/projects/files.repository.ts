@@ -67,11 +67,22 @@ export class FilesRepository {
     });
   }
 
-  /** Returns `false` when a sibling already uses the name. */
+  /**
+   * Returns `false` when a sibling already uses the name. Renaming the main
+   * entry to something other than a .tex file clears it, as deleting it does.
+   */
   async renameNode(projectId: string, nodeId: string, name: string): Promise<boolean> {
     const renamed = await withNameConflict(async () => {
       await this.dataSource.query(
-        `WITH ${TOUCH_PROJECT}
+        `WITH touched AS (
+           UPDATE projects
+           SET updated_at = now(),
+               main_node_id = CASE
+                 WHEN main_node_id = $2 AND lower($3) NOT LIKE '%.tex' THEN NULL
+                 ELSE main_node_id
+               END
+           WHERE id = $1
+         )
          UPDATE project_nodes SET name = $3, updated_at = now()
          WHERE project_id = $1 AND id = $2`,
         [projectId, nodeId, name],
