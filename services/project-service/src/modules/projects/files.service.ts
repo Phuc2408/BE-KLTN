@@ -23,7 +23,7 @@ export class FilesService {
     userId: string,
     input: CreateNodeRequestDto,
   ): Promise<{ nodeId: string }> {
-    const project = await this.projects.requireRole(projectId, userId, EDITORS);
+    const project = await this.projects.requireEditable(projectId, userId, EDITORS);
     let parentId = project.rootNodeId;
     if (input.parentId) {
       const parent = await this.requireNode(projectId, input.parentId);
@@ -42,7 +42,7 @@ export class FilesService {
     nodeId: string,
     newName: string,
   ): Promise<Empty> {
-    await this.projects.requireRole(projectId, userId, EDITORS);
+    await this.projects.requireEditable(projectId, userId, EDITORS);
     const node = await this.requireNode(projectId, nodeId);
     if (node.type === 'project') throw rootConflict();
     if (!(await this.repository.renameNode(projectId, node.id, newName))) throw nameConflict();
@@ -50,7 +50,7 @@ export class FilesService {
   }
 
   async deleteNode(projectId: string, userId: string, nodeId: string): Promise<Empty> {
-    await this.projects.requireRole(projectId, userId, EDITORS);
+    await this.projects.requireEditable(projectId, userId, EDITORS);
     const node = await this.requireNode(projectId, nodeId);
     if (node.type === 'project') throw rootConflict();
     await this.repository.deleteNode(projectId, node.id);
@@ -78,7 +78,7 @@ export class FilesService {
     nodeId: string,
     input: UpdateFileRequestDto,
   ): Promise<Empty> {
-    await this.projects.requireRole(projectId, userId, EDITORS);
+    await this.projects.requireEditable(projectId, userId, EDITORS);
     const file = await this.requireNode(projectId, nodeId);
     if (file.type !== 'file') throw nodeNotFound();
     const saved = await this.repository.updateFile(

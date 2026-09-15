@@ -71,6 +71,16 @@ describe('ProjectsService', () => {
     expect(repository.findForMember).not.toHaveBeenCalled();
   });
 
+  it('keeps a trashed project renameable only after restoring it', async () => {
+    const { service, repository } = setup('owner');
+    repository.findForMember.mockResolvedValue({ ...project('owner'), status: 'trashed' });
+    expect(await errorCode(service.rename(PROJECT_ID, USER_ID, 'New'))).toBe(
+      'PROJECT_STATE_CONFLICT',
+    );
+    expect(await service.setStatus(PROJECT_ID, USER_ID, 'active')).toEqual({});
+    expect(repository.rename).not.toHaveBeenCalled();
+  });
+
   it.each(['editor', 'viewer'] as const)('lets only the owner delete, not a %s', async (role) => {
     const { service, repository } = setup(role);
     expect(await errorCode(service.delete(PROJECT_ID, USER_ID))).toBe('PROJECT_FORBIDDEN');

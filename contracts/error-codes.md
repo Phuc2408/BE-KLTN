@@ -23,7 +23,7 @@ should branch on `code`, not localized `message` text.
 | 409 | `EMAIL_ALREADY_EXISTS` | Registration email is already registered. |
 | 409 | `ACCOUNT_STATE_CONFLICT` | Account status change is not allowed, e.g. an administrator banning themselves. |
 | 409 | `NODE_NAME_CONFLICT` | A sibling already uses the requested name. |
-| 409 | `PROJECT_STATE_CONFLICT` | Operation is invalid for archived/trashed/deleted project state. |
+| 409 | `PROJECT_STATE_CONFLICT` | Operation is invalid for archived/trashed/deleted project state, e.g. editing content before restoring. |
 | 409 | `FILE_REVISION_CONFLICT` | `baseRevision` is older than canonical content. |
 | 409 | `INVITATION_ALREADY_RESOLVED` | Invitation was already accepted/declined/revoked. |
 | 409 | `MEMBER_ALREADY_EXISTS` | Invitee is already a project member. |

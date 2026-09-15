@@ -1,7 +1,12 @@
 import type { FileRow, FilesRepository } from '../src/modules/projects/files.repository';
 import { FilesService } from '../src/modules/projects/files.service';
-import type { ProjectRole, ProjectRow } from '../src/modules/projects/projects.repository';
-import type { ProjectsService } from '../src/modules/projects/projects.service';
+import type {
+  ProjectRole,
+  ProjectRow,
+  ProjectsRepository,
+  ProjectStatus,
+} from '../src/modules/projects/projects.repository';
+import { ProjectsService } from '../src/modules/projects/projects.service';
 import { ApiException } from '../src/shared/http';
 
 const PROJECT_ID = 'a1b2c3d4-1111-4111-8111-111111111111';
@@ -22,16 +27,15 @@ function node(overrides: Partial<FileRow> = {}): FileRow {
   };
 }
 
-/** The real role check, fed by a project the caller holds `role` in. */
-function setup(role: ProjectRole): { service: FilesService; repository: FakeRepository } {
-  const projects = {
-    requireRole(_projectId: string, _userId: string, roles: ProjectRole[]): Promise<ProjectRow> {
-      if (!roles.includes(role)) {
-        return Promise.reject(new ApiException('PROJECT_FORBIDDEN', 'forbidden', 403));
-      }
-      return Promise.resolve({ rootNodeId: ROOT_ID, role } as ProjectRow);
-    },
-  };
+/** The real role and state checks, fed by a project the caller holds `role` in. */
+function setup(
+  role: ProjectRole,
+  status: ProjectStatus = 'active',
+): { service: FilesService; repository: FakeRepository } {
+  const project = { id: PROJECT_ID, rootNodeId: ROOT_ID, role, status } as ProjectRow;
+  const projects = new ProjectsService({
+    findForMember: jest.fn().mockResolvedValue(project),
+  } as unknown as ProjectsRepository);
   const repository: FakeRepository = {
     listNodes: jest.fn().mockResolvedValue([]),
     findNode: jest.fn().mockResolvedValue(node()),
@@ -41,10 +45,7 @@ function setup(role: ProjectRole): { service: FilesService; repository: FakeRepo
     updateFile: jest.fn().mockResolvedValue(true),
   };
   return {
-    service: new FilesService(
-      projects as unknown as ProjectsService,
-      repository as unknown as FilesRepository,
-    ),
+    service: new FilesService(projects, repository as unknown as FilesRepository),
     repository,
   };
 }
@@ -77,6 +78,31 @@ describe('FilesService', () => {
       'PROJECT_FORBIDDEN',
     );
     expect(repository.updateFile).not.toHaveBeenCalled();
+  });
+
+  it.each(['archived', 'trashed'] as const)(
+    'keeps a %s project readable but not editable',
+    async (status) => {
+      const { service, repository } = setup('owner', status);
+      expect(await service.getFile(PROJECT_ID, USER_ID, NODE_ID)).toMatchObject({
+        content: 'hello',
+      });
+      const results = await Promise.all([
+        errorCode(service.createNode(PROJECT_ID, USER_ID, { name: 'a.tex', type: 'file' })),
+        errorCode(service.renameNode(PROJECT_ID, USER_ID, NODE_ID, 'b.tex')),
+        errorCode(service.deleteNode(PROJECT_ID, USER_ID, NODE_ID)),
+        errorCode(service.updateFile(PROJECT_ID, USER_ID, NODE_ID, { content: 'x' })),
+      ]);
+      expect(new Set(results)).toEqual(new Set(['PROJECT_STATE_CONFLICT']));
+      expect(repository.updateFile).not.toHaveBeenCalled();
+    },
+  );
+
+  it('checks the role before the project state', async () => {
+    const { service } = setup('viewer', 'trashed');
+    expect(
+      await errorCode(service.updateFile(PROJECT_ID, USER_ID, NODE_ID, { content: 'x' })),
+    ).toBe('PROJECT_FORBIDDEN');
   });
 
   it('creates a node under the root when no parent is given', async () => {

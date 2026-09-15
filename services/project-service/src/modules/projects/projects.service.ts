@@ -68,7 +68,7 @@ export class ProjectsService {
   }
 
   async rename(projectId: string, userId: string, title: string): Promise<Empty> {
-    await this.requireRole(projectId, userId, OWNER);
+    await this.requireEditable(projectId, userId, OWNER);
     await this.repository.rename(projectId, title);
     return {};
   }
@@ -91,7 +91,7 @@ export class ProjectsService {
   }
 
   async setMainEntry(projectId: string, userId: string, nodeId: string): Promise<Empty> {
-    await this.requireRole(projectId, userId, EDITORS);
+    await this.requireEditable(projectId, userId, EDITORS);
     const node = UUID_PATTERN.test(nodeId)
       ? await this.repository.findNode(projectId, nodeId)
       : null;
@@ -119,6 +119,26 @@ export class ProjectsService {
         'PROJECT_FORBIDDEN',
         'You do not have access to this project',
         HttpStatus.FORBIDDEN,
+      );
+    }
+    return project;
+  }
+
+  /**
+   * Archived and trashed projects are read-only until restored. Status changes,
+   * deletion, and sharing stay available so the owner can restore or cut access.
+   */
+  async requireEditable(
+    projectId: string,
+    userId: string,
+    roles: ProjectRole[],
+  ): Promise<ProjectRow> {
+    const project = await this.requireRole(projectId, userId, roles);
+    if (project.status !== 'active') {
+      throw new ApiException(
+        'PROJECT_STATE_CONFLICT',
+        `The project is ${project.status}; restore it before editing`,
+        HttpStatus.CONFLICT,
       );
     }
     return project;
