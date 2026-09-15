@@ -53,8 +53,10 @@ services:
       FRONTEND_URL: ${FRONTEND_URL:?FRONTEND_URL is required}
       RETURN_PASSWORD_RESET_URL: "true"
       CORS_ORIGINS: ${CORS_ORIGINS:?CORS_ORIGINS is required}
-    ports:
-      - "127.0.0.1:${IDENTITY_SERVICE_PORT:?IDENTITY_SERVICE_PORT is required}:3001"
+      # Requests arrive through api-gateway, so the client address is one hop back.
+      TRUST_PROXY_HOPS: 1
+    # No published port: only services on the backend network, such as
+    # api-gateway, can reach it at http://identity-service:3001.
     depends_on:
       postgres:
         condition: service_healthy
