@@ -1,0 +1,144 @@
+import { HttpStatus, Injectable } from '@nestjs/common';
+import { ApiException } from '../../shared/http';
+import type { ListProjectsQueryDto } from './projects.dto';
+import {
+  ProjectsRepository,
+  type ProjectRole,
+  type ProjectRow,
+  type ProjectStatus,
+} from './projects.repository';
+
+type Empty = Record<string, never>;
+
+const ANY_ROLE: ProjectRole[] = ['owner', 'editor', 'viewer'];
+const EDITORS: ProjectRole[] = ['owner', 'editor'];
+const OWNER: ProjectRole[] = ['owner'];
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+@Injectable()
+export class ProjectsService {
+  constructor(private readonly repository: ProjectsRepository) {}
+
+  async list(userId: string, query: ListProjectsQueryDto): Promise<{ projects: unknown[] }> {
+    const rows = await this.repository.listForMember(userId, {
+      status: query.view === 'archived' || query.view === 'trashed' ? query.view : undefined,
+      sharedOnly: query.view === 'shared',
+      search: query.search || undefined,
+    });
+    return {
+      projects: rows.map((row) => ({
+        id: row.id,
+        title: row.title,
+        lastModified: row.updatedAt.toISOString(),
+        status: row.status,
+        access: row.role === 'owner' ? 'owner' : 'shared',
+        role: row.role,
+      })),
+    };
+  }
+
+  async create(userId: string, name: string): Promise<{ projectId: string }> {
+    const projectId = await this.repository.create(userId, name, defaultMainFile(name));
+    return { projectId };
+  }
+
+  async get(projectId: string, userId: string): Promise<unknown> {
+    const project = await this.requireRole(projectId, userId, ANY_ROLE);
+    return {
+      id: project.id,
+      title: project.title,
+      rootNodeId: project.rootNodeId,
+      createdAt: project.createdAt.toISOString(),
+      updatedAt: project.updatedAt.toISOString(),
+      ...(project.mainNodeId ? { mainNodeId: project.mainNodeId } : {}),
+      currentUserRole: project.role,
+    };
+  }
+
+  async delete(projectId: string, userId: string): Promise<Empty> {
+    await this.requireRole(projectId, userId, OWNER);
+    await this.repository.delete(projectId);
+    return {};
+  }
+
+  async rename(projectId: string, userId: string, title: string): Promise<Empty> {
+    await this.requireRole(projectId, userId, OWNER);
+    await this.repository.rename(projectId, title);
+    return {};
+  }
+
+  async setStatus(projectId: string, userId: string, status: ProjectStatus): Promise<Empty> {
+    await this.requireRole(projectId, userId, OWNER);
+    await this.repository.setStatus(projectId, status);
+    return {};
+  }
+
+  async clone(projectId: string, userId: string): Promise<{ projectId: string }> {
+    const source = await this.requireRole(projectId, userId, ANY_ROLE);
+    const cloneId = await this.repository.clone(
+      source.id,
+      userId,
+      `${source.title} (copy)`.slice(0, 160),
+      source.mainNodeId,
+    );
+    return { projectId: cloneId };
+  }
+
+  async setMainEntry(projectId: string, userId: string, nodeId: string): Promise<Empty> {
+    await this.requireRole(projectId, userId, EDITORS);
+    const node = UUID_PATTERN.test(nodeId)
+      ? await this.repository.findNode(projectId, nodeId)
+      : null;
+    if (node?.type !== 'file' || !node.name.toLowerCase().endsWith('.tex')) {
+      throw new ApiException(
+        'INVALID_MAIN_ENTRY',
+        'Main entry must be a .tex file in this project',
+        HttpStatus.UNPROCESSABLE_ENTITY,
+      );
+    }
+    await this.repository.setMainNode(projectId, nodeId);
+    return {};
+  }
+
+  /**
+   * An unknown project and a project the caller cannot use both answer 403,
+   * so the response never reveals whether someone else's project exists.
+   */
+  private async requireRole(
+    projectId: string,
+    userId: string,
+    roles: ProjectRole[],
+  ): Promise<ProjectRow> {
+    const project = UUID_PATTERN.test(projectId)
+      ? await this.repository.findForMember(projectId, userId)
+      : null;
+    if (!project || !roles.includes(project.role)) {
+      throw new ApiException(
+        'PROJECT_FORBIDDEN',
+        'You do not have access to this project',
+        HttpStatus.FORBIDDEN,
+      );
+    }
+    return project;
+  }
+}
+
+function defaultMainFile(title: string): string {
+  const escaped = title.replace(/[\\{}$&#^_%~]/g, (char) =>
+    char === '\\' ? '\\textbackslash{}' : `\\${char}{}`,
+  );
+  return [
+    '\\documentclass{article}',
+    '',
+    `\\title{${escaped}}`,
+    '',
+    '\\begin{document}',
+    '\\maketitle',
+    '',
+    '\\section{Introduction}',
+    '',
+    '\\end{document}',
+    '',
+  ].join('\n');
+}

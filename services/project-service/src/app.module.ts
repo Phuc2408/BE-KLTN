@@ -1,6 +1,7 @@
 import { Controller, Get, Global, Module, type OnApplicationShutdown } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import projectDataSource from './database/data-source';
+import { ProjectsModule } from './modules/projects/projects.module';
 
 @Global()
 @Module({
@@ -29,7 +30,7 @@ class HealthController {
 }
 
 @Module({
-  imports: [DatabaseModule],
+  imports: [DatabaseModule, ProjectsModule],
   controllers: [HealthController],
 })
 export class AppModule {}
