@@ -25,6 +25,7 @@ const missingVariables = [...referencedVariables].filter(
 );
 
 const requiredServices = [
+  'api-gateway',
   'identity-service',
   'postgres',
   'mongodb',
