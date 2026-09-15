@@ -93,8 +93,9 @@ export class AdminService {
     const now = new Date();
     const banning = input.status === 'banned';
     const bannedUntil = parseBannedUntil(input.bannedUntil, banning, now);
+    const targetId = this.assertKnownId(userId);
 
-    if (banning && actor.id === userId) {
+    if (banning && actor.id === targetId) {
       throw new ApiException(
         'ACCOUNT_STATE_CONFLICT',
         'An administrator cannot ban their own account',
@@ -103,7 +104,7 @@ export class AdminService {
     }
 
     const result = await this.repository.changeAccountStatus({
-      targetId: this.assertKnownId(userId),
+      targetId,
       status: input.status,
       reason: input.reason?.trim() || null,
       bannedUntil,
@@ -186,10 +187,14 @@ export class AdminService {
   /**
    * Unknown and malformed ids answer alike so an administrator cannot probe the
    * id space through response-code differences.
+   *
+   * Postgres matches `uuid` values case-insensitively and stores them lowercase,
+   * so the id is lowercased here. Comparing the raw path segment against an
+   * account id would let `/users/<OWN-ID-UPPERCASED>` slip past identity checks.
    */
   private assertKnownId(userId: string): string {
     if (!isUuid(userId)) throw userNotFound();
-    return userId;
+    return userId.toLowerCase();
   }
 }
 

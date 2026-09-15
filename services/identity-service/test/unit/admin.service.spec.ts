@@ -17,8 +17,9 @@ import { TokenService } from '../../src/modules/auth/token.service';
 import { ApiException } from '../../src/shared/http/api-exception';
 import { encodeAuditCursor } from '../../src/modules/admin/audit-cursor';
 
-const ADMIN_ID = '11111111-1111-4111-8111-111111111111';
-const TARGET_ID = '22222222-2222-4222-8222-222222222222';
+// Both ids contain hex letters so that uppercasing them changes the string.
+const ADMIN_ID = 'a1b2c3d4-1111-4111-8111-111111111111';
+const TARGET_ID = 'e5f6a7b8-2222-4222-8222-222222222222';
 
 /** Public method surface of the repository; its private DataSource is excluded. */
 type AdminRepositoryContract = Pick<AdminRepository, keyof AdminRepository>;
@@ -188,6 +189,27 @@ describe('AdminService', () => {
       expect(error.getStatus()).toBe(409);
     });
 
+    // Regression: Postgres matches uuids case-insensitively, so a raw string
+    // comparison let an uppercased own id bypass the self-ban check.
+    it('refuses to ban the calling administrator addressed by an uppercased id', async () => {
+      const { service, repository } = buildService();
+
+      const error = await expectApiError(
+        service.setUserStatus(admin, ADMIN_ID.toUpperCase(), { status: 'banned' }, {}),
+      );
+
+      expect(error.code).toBe('ACCOUNT_STATE_CONFLICT');
+      expect(repository.lastStatusChange).toBeUndefined();
+    });
+
+    it('passes a lowercased id to the repository', async () => {
+      const { service, repository } = buildService();
+
+      await service.setUserStatus(admin, TARGET_ID.toUpperCase(), { status: 'banned' }, {});
+
+      expect(repository.lastStatusChange?.targetId).toBe(TARGET_ID);
+    });
+
     it('lets an administrator unban themselves', async () => {
       const { service, repository } = buildService();
 
@@ -285,6 +307,14 @@ describe('AdminService', () => {
         targetId: TARGET_ID,
         context: { requestId: 'req-1' },
       });
+    });
+
+    it('normalizes an uppercased id before reaching the repository', async () => {
+      const { service, repository } = buildService();
+
+      await service.revokeSessions(admin, TARGET_ID.toUpperCase(), {});
+
+      expect(repository.lastRevocation?.targetId).toBe(TARGET_ID);
     });
   });
 

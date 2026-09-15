@@ -116,6 +116,11 @@ if (adminEmail && adminPassword) {
     headers: adminAuth,
     body: JSON.stringify({ status: 'banned' }),
   });
+  // Postgres matches uuids case-insensitively; an uppercased own id must not slip past.
+  const uppercaseSelfBanCode = await expectedFailure(
+    `/admin/users/${adminLogin.userId.toUpperCase()}/status`,
+    { method: 'PATCH', headers: adminAuth, body: JSON.stringify({ status: 'banned' }) },
+  );
   const unknownUserCode = await expectedFailure('/admin/users/not-a-uuid/status', {
     method: 'PATCH',
     headers: adminAuth,
@@ -173,6 +178,7 @@ if (adminEmail && adminPassword) {
     statsCounted: stats.totalUsers >= 1 && stats.administrators >= 1,
     userFound: Boolean(target),
     selfBanCode,
+    uppercaseSelfBanCode,
     unknownUserCode,
     pastDeadlineCode,
     bannedLoginCode,
@@ -215,6 +221,7 @@ const expected = {
         statsCounted: true,
         userFound: true,
         selfBanCode: 'ACCOUNT_STATE_CONFLICT',
+        uppercaseSelfBanCode: 'ACCOUNT_STATE_CONFLICT',
         unknownUserCode: 'USER_NOT_FOUND',
         pastDeadlineCode: 'VALIDATION_FAILED',
         bannedLoginCode: 'ACCOUNT_BANNED',
