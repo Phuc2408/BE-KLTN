@@ -35,8 +35,8 @@ const AUTH_ROUTES = [
 ];
 
 interface ServiceRoute {
-  /** Path bắt đầu bằng tiền tố này sẽ được chuyển tới service tương ứng. */
-  prefix: string;
+  /** `true` nếu path thuộc service này. Bảng route được xét từ trên xuống, route đầu tiên khớp sẽ thắng. */
+  matches: (path: string) => boolean;
   /** `null` nghĩa là service chưa được triển khai. */
   proxy: RequestHandler | null;
 }
@@ -69,7 +69,7 @@ export function configureGateway(app: NestExpressApplication): void {
     }
 
     // Bước 3: tìm service phụ trách path này
-    const route = routes.find((r) => matchesPrefix(req.path, r.prefix));
+    const route = routes.find((r) => r.matches(req.path));
     if (!route) {
       return sendError(res, 404, 'ROUTE_NOT_FOUND', 'No API operation matches this path');
     }
@@ -120,21 +120,27 @@ function buildServiceRoutes(): ServiceRoute[] {
   const identity = createProxy(readEnv('IDENTITY_SERVICE_URL'));
   const project = createOptionalProxy(process.env.PROJECT_SERVICE_URL);
   const aiResearch = createOptionalProxy(process.env.AI_RESEARCH_SERVICE_URL);
+  const compile = createOptionalProxy(process.env.COMPILE_SERVICE_URL);
 
   return [
-    { prefix: '/api/auth', proxy: identity },
-    { prefix: '/api/users', proxy: identity },
-    { prefix: '/api/admin', proxy: identity },
-    { prefix: '/api/projects', proxy: project },
-    { prefix: '/api/invitations', proxy: project },
-    { prefix: '/api/ai', proxy: aiResearch },
-    { prefix: '/api/research', proxy: aiResearch },
+    { matches: startsWith('/api/auth'), proxy: identity },
+    { matches: startsWith('/api/users'), proxy: identity },
+    { matches: startsWith('/api/admin'), proxy: identity },
+    // Phải đứng trước /api/projects: biên dịch nằm dưới path project nhưng do compile-service xử lý
+    { matches: (path) => COMPILATIONS.test(path), proxy: compile },
+    { matches: startsWith('/api/projects'), proxy: project },
+    { matches: startsWith('/api/invitations'), proxy: project },
+    { matches: startsWith('/api/ai'), proxy: aiResearch },
+    { matches: startsWith('/api/research'), proxy: aiResearch },
   ];
 }
 
+/** `/api/projects/{projectId}/compilations` và mọi path con của nó. */
+const COMPILATIONS = /^\/api\/projects\/[^/]+\/compilations(\/|$)/;
+
 /** `/api/projects` khớp `/api/projects` và `/api/projects/1`, nhưng không khớp `/api/projectsX`. */
-function matchesPrefix(path: string, prefix: string): boolean {
-  return path === prefix || path.startsWith(`${prefix}/`);
+function startsWith(prefix: string): (path: string) => boolean {
+  return (path) => path === prefix || path.startsWith(`${prefix}/`);
 }
 
 // ---------------------------------------------------------------------------

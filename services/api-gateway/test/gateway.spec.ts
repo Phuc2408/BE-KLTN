@@ -38,6 +38,8 @@ describe('API gateway', () => {
     Object.assign(process.env, {
       IDENTITY_SERVICE_URL: `http://127.0.0.1:${(upstream.address() as AddressInfo).port}`,
       AI_RESEARCH_SERVICE_URL: 'http://127.0.0.1:1', // refuses connections
+      // Stands in for compile-service while PROJECT_SERVICE_URL stays unset.
+      COMPILE_SERVICE_URL: `http://127.0.0.1:${(upstream.address() as AddressInfo).port}`,
       JWT_ACCESS_SECRET: SECRET,
       JWT_ISSUER: 'kltn-identity-service',
       JWT_AUDIENCE: 'kltn-api',
@@ -106,6 +108,18 @@ describe('API gateway', () => {
       .set('authorization', `Bearer ${await token('user')}`);
 
     expect([res.status, codeOf(res)]).toEqual([status, code]);
+  });
+
+  it('sends compilations to compile-service ahead of the project route', async () => {
+    const bearer = `Bearer ${await token('user')}`;
+    const compiled = await http()
+      .get('/api/projects/p1/compilations/j1/pdf')
+      .set('authorization', bearer);
+    expect(compiled.status).toBe(200);
+    expect(received[0].url).toBe('/api/projects/p1/compilations/j1/pdf');
+
+    const project = await http().get('/api/projects/p1/compilationsX').set('authorization', bearer);
+    expect([project.status, codeOf(project)]).toEqual([503, 'DEPENDENCY_UNAVAILABLE']);
   });
 
   it('rate limits credential routes per address', async () => {
