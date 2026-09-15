@@ -23,9 +23,18 @@ Implemented so far, matching `contracts/openapi.yaml`:
 - `DELETE /api/projects/{projectId}/nodes/{nodeId}`
 - `GET /api/projects/{projectId}/files/{nodeId}`
 - `PATCH /api/projects/{projectId}/files/{nodeId}`
+- `GET /api/projects/{projectId}/members`
+- `PATCH /api/projects/{projectId}/members/{memberId}`
+- `DELETE /api/projects/{projectId}/members/{memberId}`
+- `GET /api/projects/{projectId}/invitations`
+- `POST /api/projects/{projectId}/invitations`
+- `DELETE /api/projects/{projectId}/invitations/{invitationId}`
+- `GET /api/invitations/{token}` (no sign-in required)
+- `POST /api/invitations/{token}/accept`
+- `POST /api/invitations/{token}/decline`
 - `GET /health`
 
-Not yet implemented: assets, members, invitations, and collaboration endpoints.
+Not yet implemented: assets and collaboration endpoints.
 `pdfUrl` and `lastError` on a file are empty until compile-service exists.
 
 ## Access rules
@@ -34,9 +43,22 @@ Roles follow `contracts/authorization.md`:
 
 | Operation | Roles |
 |---|---|
-| Read project, tree, and files; clone | owner, editor, viewer |
+| Read project, tree, files, and members; clone | owner, editor, viewer |
 | Create, rename, delete nodes; save files; set main entry | owner, editor |
 | Rename, change status, delete the project | owner |
+| Invite, revoke, change member roles, remove members | owner |
+
+## Invitations
+
+- Only a SHA-256 hash of the invitation token is stored. The raw token appears
+  once, as `inviteUrl` in the create response, until notification-service sends
+  it by email. Listing invitations never returns links.
+- Inviting an email that already has an open invitation re-sends it with a new
+  token, role, and seven-day deadline; the previous link stops working.
+- Accepting or declining requires signing in with the invited email. Accepting
+  marks the invitation and adds the member in one transaction.
+- `expired` is not stored: it is a pending invitation past its deadline.
+- The owner cannot be demoted or removed, and no role change grants `owner`.
 
 After the role check, a node that is not in the project answers
 `404 NODE_NOT_FOUND`. The root node is renamed and deleted only through the
