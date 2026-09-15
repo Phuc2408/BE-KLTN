@@ -56,10 +56,13 @@ services:
       CORS_ORIGINS: ${CORS_ORIGINS:?CORS_ORIGINS is required}
       # Requests arrive through api-gateway, so the client address is one hop back.
       TRUST_PROXY_HOPS: 1
+      REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required}@redis:6379
     # No published port: only services on the backend network, such as
     # api-gateway, can reach it at http://identity-service:3001.
     depends_on:
       postgres:
+        condition: service_healthy
+      redis:
         condition: service_healthy
     healthcheck:
       test:

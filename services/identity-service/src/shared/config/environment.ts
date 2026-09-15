@@ -22,6 +22,8 @@ export interface Environment {
   corsOrigins: string[];
   /** Proxies in front of the service whose X-Forwarded-For may be trusted. */
   trustProxyHops: number;
+  /** Where banned accounts are published for api-gateway. */
+  redisUrl: string;
 }
 
 function required(config: Record<string, unknown>, name: string): string {
@@ -73,6 +75,7 @@ export function validateEnvironment(config: Record<string, unknown>): Record<str
   required(config, 'JWT_ISSUER');
   required(config, 'JWT_AUDIENCE');
   required(config, 'FRONTEND_URL');
+  required(config, 'REDIS_URL');
 
   integer(config, 'PORT', 3001);
   integer(config, 'DATABASE_PORT', 5432);
@@ -113,5 +116,6 @@ export function configuration(): Environment {
       .map((origin) => origin.trim())
       .filter(Boolean),
     trustProxyHops: Number(process.env.TRUST_PROXY_HOPS ?? 0),
+    redisUrl: process.env.REDIS_URL!,
   };
 }

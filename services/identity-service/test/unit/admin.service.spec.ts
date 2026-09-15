@@ -16,6 +16,7 @@ import {
 import { TokenService } from '../../src/modules/auth/token.service';
 import { ApiException } from '../../src/shared/http/api-exception';
 import { encodeAuditCursor } from '../../src/modules/admin/audit-cursor';
+import type { BanList } from '../../src/modules/admin/ban-list';
 
 // Both ids contain hex letters so that uppercasing them changes the string.
 const ADMIN_ID = 'a1b2c3d4-1111-4111-8111-111111111111';
@@ -95,8 +96,10 @@ class FakeAdminRepository implements AdminRepositoryContract {
 function buildService(returnResetUrl = false): {
   service: AdminService;
   repository: FakeAdminRepository;
+  banList: { add: jest.Mock; remove: jest.Mock };
 } {
   const values: Record<string, unknown> = {
+    'jwt.accessTtlSeconds': 900,
     'jwt.passwordResetTtlMinutes': 30,
     frontendUrl: 'http://localhost:5173',
     returnPasswordResetUrl: returnResetUrl,
@@ -110,12 +113,15 @@ function buildService(returnResetUrl = false): {
   } as ConfigService;
 
   const repository = new FakeAdminRepository();
+  const banList = { add: jest.fn(), remove: jest.fn() };
   return {
     repository,
+    banList,
     service: new AdminService(
       repository as unknown as AdminRepository,
       new TokenService(new JwtService(), config),
       config,
+      banList as unknown as BanList,
     ),
   };
 }
@@ -210,6 +216,43 @@ describe('AdminService', () => {
       expect(repository.lastStatusChange?.targetId).toBe(TARGET_ID);
     });
 
+    it('publishes a ban for as long as tokens issued before it can live', async () => {
+      const { service, banList } = buildService();
+
+      await service.setUserStatus(admin, TARGET_ID, { status: 'banned' }, {});
+
+      expect(banList.add).toHaveBeenCalledWith(TARGET_ID, 900);
+    });
+
+    it('lets a short timed ban key lapse with the ban', async () => {
+      const { service, banList } = buildService();
+      const bannedUntil = new Date(Date.now() + 120_000).toISOString();
+
+      await service.setUserStatus(admin, TARGET_ID, { status: 'banned', bannedUntil }, {});
+
+      const [, ttl] = banList.add.mock.calls[0] as [string, number];
+      expect(ttl).toBeGreaterThan(110);
+      expect(ttl).toBeLessThanOrEqual(120);
+    });
+
+    it('clears the published ban when unbanning', async () => {
+      const { service, banList } = buildService();
+
+      await service.setUserStatus(admin, TARGET_ID, { status: 'active' }, {});
+
+      expect(banList.remove).toHaveBeenCalledWith(TARGET_ID);
+      expect(banList.add).not.toHaveBeenCalled();
+    });
+
+    it('does not publish a ban for an unknown account', async () => {
+      const { service, repository, banList } = buildService();
+      repository.knownIds.delete(TARGET_ID);
+
+      await expectApiError(service.setUserStatus(admin, TARGET_ID, { status: 'banned' }, {}));
+
+      expect(banList.add).not.toHaveBeenCalled();
+    });
+
     it('lets an administrator unban themselves', async () => {
       const { service, repository } = buildService();
 
@@ -280,9 +323,7 @@ describe('AdminService', () => {
 
       expect(Object.keys(response).sort()).toEqual(['expiresAt', 'sentTo']);
       expect(response.sentTo).toBe('target@example.com');
-      expect(response.expiresAt).toBe(
-        repository.lastPasswordReset?.expiresAt.toISOString(),
-      );
+      expect(response.expiresAt).toBe(repository.lastPasswordReset?.expiresAt.toISOString());
       expect(repository.lastPasswordReset?.tokenHash).toHaveLength(64);
       expect(repository.lastPasswordReset?.actor.id).toBe(ADMIN_ID);
     });
