@@ -126,3 +126,8 @@ npm test
 npm run build
 npm audit --omit=dev
 ```
+
+`npm run test:smoke` exercises projects, files, assets, and sharing end to end
+through a running gateway (`PROJECT_BASE_URL`, default
+`http://localhost:3000/api`). It signs in three new accounts, so wait a minute
+between runs to stay under the gateway's sign-in rate limit.
