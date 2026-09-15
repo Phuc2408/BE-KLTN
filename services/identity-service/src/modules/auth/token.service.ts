@@ -7,6 +7,8 @@ import type { AccountOrmEntity, AccountRole } from '../../database/entities/acco
 export interface AccessTokenPayload {
   sub: string;
   email: string;
+  /** Display name, so other services can show who owns or shares a resource. */
+  name: string;
   role: AccountRole;
   sid: string;
   typ: 'access';
@@ -23,6 +25,7 @@ export class TokenService {
     return this.jwt.signAsync(
       {
         email: account.email,
+        name: `${account.firstName} ${account.lastName}`.trim(),
         role: account.role,
         sid: sessionId,
         typ: 'access',

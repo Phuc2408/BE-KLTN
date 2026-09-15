@@ -43,6 +43,7 @@ describe('TokenService', () => {
     expect(payload).toMatchObject({
       sub: account.id,
       email: account.email,
+      name: 'Test User',
       role: 'user',
       sid: 'session-id',
       typ: 'access',
