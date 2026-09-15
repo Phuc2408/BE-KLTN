@@ -1,5 +1,6 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { ApiException } from '../../shared/http';
+import type { CurrentUser } from './access-token.guard';
 import type { ListProjectsQueryDto } from './projects.dto';
 import {
   ProjectsRepository,
@@ -34,12 +35,14 @@ export class ProjectsService {
         status: row.status,
         access: row.role === 'owner' ? 'owner' : 'shared',
         role: row.role,
+        // The dashboard shows "you" for owned projects, so only name other owners.
+        ...(row.role !== 'owner' && row.ownerName ? { ownerName: row.ownerName } : {}),
       })),
     };
   }
 
-  async create(userId: string, name: string): Promise<{ projectId: string }> {
-    const projectId = await this.repository.create(userId, name, defaultMainFile(name));
+  async create(user: CurrentUser, name: string): Promise<{ projectId: string }> {
+    const projectId = await this.repository.create(user, name, defaultMainFile(name));
     return { projectId };
   }
 
@@ -53,6 +56,7 @@ export class ProjectsService {
       updatedAt: project.updatedAt.toISOString(),
       ...(project.mainNodeId ? { mainNodeId: project.mainNodeId } : {}),
       currentUserRole: project.role,
+      ...(project.ownerName ? { ownerName: project.ownerName } : {}),
     };
   }
 
@@ -74,11 +78,11 @@ export class ProjectsService {
     return {};
   }
 
-  async clone(projectId: string, userId: string): Promise<{ projectId: string }> {
-    const source = await this.requireRole(projectId, userId, ANY_ROLE);
+  async clone(projectId: string, user: CurrentUser): Promise<{ projectId: string }> {
+    const source = await this.requireRole(projectId, user.id, ANY_ROLE);
     const cloneId = await this.repository.clone(
       source.id,
-      userId,
+      user,
       `${source.title} (copy)`.slice(0, 160),
       source.mainNodeId,
     );

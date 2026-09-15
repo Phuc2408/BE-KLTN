@@ -32,6 +32,10 @@ Roles follow `contracts/authorization.md`:
 | Set main entry | owner, editor |
 | Rename, change status, delete | owner |
 
+Member names and emails are copied from the access token's `name` and `email`
+claims when the user becomes a member. They are a snapshot: a later profile
+edit in identity-service does not change them.
+
 An unknown project and a project the caller cannot use both return
 `403 PROJECT_FORBIDDEN`, so a response never reveals whether someone else's
 project exists.

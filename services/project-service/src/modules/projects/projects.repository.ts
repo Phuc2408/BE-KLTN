@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
-import { DataSource } from 'typeorm';
+import { DataSource, type EntityManager } from 'typeorm';
+import type { CurrentUser } from './access-token.guard';
 
 export type ProjectRole = 'owner' | 'editor' | 'viewer';
 export type ProjectStatus = 'active' | 'archived' | 'trashed';
@@ -15,6 +16,7 @@ export interface ProjectRow {
   createdAt: Date;
   updatedAt: Date;
   role: ProjectRole;
+  ownerName: string;
 }
 
 export interface ProjectFilter {
@@ -31,11 +33,12 @@ export interface NodeRow {
 
 const PROJECT_COLUMNS = `
   p.id, p.title, p.status, root.id AS "rootNodeId", p.main_node_id AS "mainNodeId",
-  p.created_at AS "createdAt", p.updated_at AS "updatedAt", m.role`;
+  p.created_at AS "createdAt", p.updated_at AS "updatedAt", m.role, owner.name AS "ownerName"`;
 
 const PROJECT_FROM = `
   FROM projects p
   JOIN project_members m ON m.project_id = p.id AND m.user_id = $1
+  JOIN project_members owner ON owner.project_id = p.id AND owner.role = 'owner'
   JOIN project_nodes root ON root.project_id = p.id AND root.parent_id IS NULL`;
 
 @Injectable()
@@ -72,16 +75,13 @@ export class ProjectsRepository {
   }
 
   /** Creates the project, its owner membership, the root node, and a main file. */
-  create(ownerId: string, title: string, mainContent: string): Promise<string> {
+  create(owner: CurrentUser, title: string, mainContent: string): Promise<string> {
     return this.dataSource.transaction(async (manager) => {
       const [project] = await manager.query<{ id: string }[]>(
         'INSERT INTO projects (title) VALUES ($1) RETURNING id',
         [title],
       );
-      await manager.query(
-        `INSERT INTO project_members (project_id, user_id, role) VALUES ($1, $2, 'owner')`,
-        [project.id, ownerId],
-      );
+      await addOwner(manager, project.id, owner);
       const [root] = await manager.query<{ id: string }[]>(
         `INSERT INTO project_nodes (project_id, name, type) VALUES ($1, $2, 'project') RETURNING id`,
         [project.id, title],
@@ -102,7 +102,7 @@ export class ProjectsRepository {
   /** Copies the project and its whole tree; the caller becomes the only member. */
   clone(
     sourceId: string,
-    ownerId: string,
+    owner: CurrentUser,
     title: string,
     mainNodeId: string | null,
   ): Promise<string> {
@@ -111,10 +111,7 @@ export class ProjectsRepository {
         'INSERT INTO projects (title) VALUES ($1) RETURNING id',
         [title],
       );
-      await manager.query(
-        `INSERT INTO project_members (project_id, user_id, role) VALUES ($1, $2, 'owner')`,
-        [project.id, ownerId],
-      );
+      await addOwner(manager, project.id, owner);
 
       const nodes = await manager.query<{ id: string; parentId: string | null }[]>(
         'SELECT id, parent_id AS "parentId" FROM project_nodes WHERE project_id = $1',
@@ -188,4 +185,16 @@ export class ProjectsRepository {
       [projectId, nodeId],
     );
   }
+}
+
+async function addOwner(
+  manager: EntityManager,
+  projectId: string,
+  owner: CurrentUser,
+): Promise<void> {
+  await manager.query(
+    `INSERT INTO project_members (project_id, user_id, role, name, email)
+     VALUES ($1, $2, 'owner', $3, $4)`,
+    [projectId, owner.id, owner.name, owner.email],
+  );
 }

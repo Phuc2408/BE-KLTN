@@ -1,3 +1,4 @@
+import type { CurrentUser } from '../src/modules/projects/access-token.guard';
 import type {
   ProjectFilter,
   ProjectRole,
@@ -10,6 +11,7 @@ import { ApiException } from '../src/shared/http';
 const PROJECT_ID = 'a1b2c3d4-1111-4111-8111-111111111111';
 const USER_ID = 'e5f6a7b8-2222-4222-8222-222222222222';
 const MAIN_ID = 'c3d4e5f6-3333-4333-8333-333333333333';
+const USER: CurrentUser = { id: USER_ID, name: 'Nguyen Van A', email: 'a@example.com' };
 
 function project(role: ProjectRole): ProjectRow {
   return {
@@ -21,6 +23,7 @@ function project(role: ProjectRole): ProjectRow {
     createdAt: new Date('2026-01-01T00:00:00.000Z'),
     updatedAt: new Date('2026-01-02T00:00:00.000Z'),
     role,
+    ownerName: 'Project Owner',
   };
 }
 
@@ -80,8 +83,18 @@ describe('ProjectsService', () => {
 
   it('lets a viewer clone the project as its owner', async () => {
     const { service, repository } = setup('viewer');
-    expect(await service.clone(PROJECT_ID, USER_ID)).toEqual({ projectId: 'clone-id' });
-    expect(repository.clone).toHaveBeenCalledWith(PROJECT_ID, USER_ID, 'Thesis (copy)', MAIN_ID);
+    expect(await service.clone(PROJECT_ID, USER)).toEqual({ projectId: 'clone-id' });
+    expect(repository.clone).toHaveBeenCalledWith(PROJECT_ID, USER, 'Thesis (copy)', MAIN_ID);
+  });
+
+  it('names the owner only on projects shared with the caller', async () => {
+    const { service, repository } = setup('owner');
+    repository.listForMember.mockResolvedValue([project('owner'), project('editor')]);
+    const { projects } = await service.list(USER_ID, { view: 'all' });
+    expect(projects).toEqual([
+      expect.not.objectContaining({ ownerName: expect.anything() as unknown }),
+      expect.objectContaining({ access: 'shared', ownerName: 'Project Owner' }),
+    ]);
   });
 
   it('rejects a main entry that is not a .tex file', async () => {
@@ -115,9 +128,9 @@ describe('ProjectsService', () => {
 
   it('escapes LaTeX special characters in the default main file', async () => {
     const { service, repository } = setup(null);
-    await service.create(USER_ID, 'R&D 100%');
+    await service.create(USER, 'R&D 100%');
     expect(repository.create).toHaveBeenCalledWith(
-      USER_ID,
+      USER,
       'R&D 100%',
       expect.stringContaining('\\title{R\\&{}D 100\\%{}}'),
     );

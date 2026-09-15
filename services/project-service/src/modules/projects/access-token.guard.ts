@@ -10,8 +10,22 @@ import type { Request } from 'express';
 import { readEnv } from '../../shared/env';
 import { ApiException } from '../../shared/http';
 
+/** The caller, as described by the access token. */
+export interface CurrentUser {
+  id: string;
+  name: string;
+  email: string;
+}
+
 interface AuthenticatedRequest extends Request {
-  userId: string;
+  user: CurrentUser;
+}
+
+interface AccessTokenClaims {
+  sub?: string;
+  typ?: string;
+  name?: string;
+  email?: string;
 }
 
 /**
@@ -35,9 +49,10 @@ export class AccessTokenGuard implements CanActivate {
     const [scheme, token] = request.header('authorization')?.split(' ') ?? [];
     try {
       if (scheme !== 'Bearer' || !token) throw new Error('missing bearer token');
-      const claims = await this.jwt.verifyAsync<{ sub?: string; typ?: string }>(token);
+      const claims = await this.jwt.verifyAsync<AccessTokenClaims>(token);
       if (claims.typ !== 'access' || !claims.sub) throw new Error('not an access token');
-      request.userId = claims.sub;
+      // Tokens issued before the name claim existed carry no name; they expire within minutes.
+      request.user = { id: claims.sub, name: claims.name ?? '', email: claims.email ?? '' };
       return true;
     } catch {
       throw new ApiException(
@@ -49,7 +64,7 @@ export class AccessTokenGuard implements CanActivate {
   }
 }
 
-export const CurrentUserId = createParamDecorator(
-  (_data: unknown, context: ExecutionContext): string =>
-    context.switchToHttp().getRequest<AuthenticatedRequest>().userId,
+export const CurrentUser = createParamDecorator(
+  (_data: unknown, context: ExecutionContext): CurrentUser =>
+    context.switchToHttp().getRequest<AuthenticatedRequest>().user,
 );
