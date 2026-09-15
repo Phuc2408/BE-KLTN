@@ -20,6 +20,8 @@ export interface Environment {
   frontendUrl: string;
   returnPasswordResetUrl: boolean;
   corsOrigins: string[];
+  /** Proxies in front of the service whose X-Forwarded-For may be trusted. */
+  trustProxyHops: number;
 }
 
 function required(config: Record<string, unknown>, name: string): string {
@@ -30,11 +32,16 @@ function required(config: Record<string, unknown>, name: string): string {
   return value;
 }
 
-function integer(config: Record<string, unknown>, name: string, defaultValue: number): number {
+function integer(
+  config: Record<string, unknown>,
+  name: string,
+  defaultValue: number,
+  minimum = 1,
+): number {
   const raw = config[name];
   const value = raw === undefined ? defaultValue : Number(raw);
-  if (!Number.isInteger(value) || value <= 0) {
-    throw new Error(`${name} must be a positive integer`);
+  if (!Number.isInteger(value) || value < minimum) {
+    throw new Error(`${name} must be an integer of at least ${minimum}`);
   }
   return value;
 }
@@ -72,6 +79,7 @@ export function validateEnvironment(config: Record<string, unknown>): Record<str
   integer(config, 'JWT_ACCESS_TTL_SECONDS', 900);
   integer(config, 'REFRESH_TOKEN_TTL_DAYS', 30);
   integer(config, 'PASSWORD_RESET_TTL_MINUTES', 30);
+  integer(config, 'TRUST_PROXY_HOPS', 0, 0);
   boolean(config, 'DATABASE_SSL', false);
   boolean(config, 'RETURN_PASSWORD_RESET_URL', false);
 
@@ -104,5 +112,6 @@ export function configuration(): Environment {
       .split(',')
       .map((origin) => origin.trim())
       .filter(Boolean),
+    trustProxyHops: Number(process.env.TRUST_PROXY_HOPS ?? 0),
   };
 }
