@@ -17,6 +17,7 @@ should branch on `code`, not localized `message` text.
 | 404 | `NODE_NOT_FOUND` | File/folder/asset does not exist in the scoped project. |
 | 404 | `INVITATION_NOT_FOUND` | Invitation token or invitation ID is unknown. |
 | 404 | `COMPILE_JOB_NOT_FOUND` | Compile job is unknown in the scoped project. |
+| 404 | `ROUTE_NOT_FOUND` | Gateway only: no service owns the requested path. |
 | 409 | `EMAIL_ALREADY_EXISTS` | Registration email is already registered. |
 | 409 | `ACCOUNT_STATE_CONFLICT` | Account status change is not allowed, e.g. an administrator banning themselves. |
 | 409 | `NODE_NAME_CONFLICT` | A sibling already uses the requested name. |
@@ -31,7 +32,7 @@ should branch on `code`, not localized `message` text.
 | 423 | `ACCOUNT_BANNED` | Account is banned, optionally until a supplied time. |
 | 429 | `RATE_LIMITED` | Caller exceeded endpoint quota; honor `Retry-After`. |
 | 500 | `INTERNAL_ERROR` | Unexpected error; include `requestId`, never internal stack details. |
-| 503 | `DEPENDENCY_UNAVAILABLE` | Compile, AI, storage, or realtime dependency is unavailable. |
+| 503 | `DEPENDENCY_UNAVAILABLE` | A backend service, or a compile, AI, storage, or realtime dependency, is unavailable or not deployed. |
 
 `details` may contain structured field errors or safe metadata. It must never
 contain passwords, bearer/refresh/reset/invitation tokens, database errors,

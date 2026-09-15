@@ -26,7 +26,11 @@ frontend can migrate without changing its environment variables.
    microservices.
 5. Authorization is checked in the gateway and again in the owning service.
    A collaboration token never grants REST API access.
-6. Additive response fields are backward compatible. Removing/renaming fields,
+6. The API gateway may answer any operation with `429 RATE_LIMITED` and a
+   `Retry-After` header, `503 DEPENDENCY_UNAVAILABLE` when the owning service
+   is unreachable or not deployed, or `404 ROUTE_NOT_FOUND` for a path no service
+   owns. Operations list 429 only where a stricter quota applies.
+7. Additive response fields are backward compatible. Removing/renaming fields,
    changing semantics, or making an optional field required needs a new API
    version.
 
