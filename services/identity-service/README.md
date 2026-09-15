@@ -100,8 +100,7 @@ transactions, and a controller never reaches a repository directly. `users` and
 - An administrator cannot ban their own account, which keeps at least one
   active administrator in place.
 - Banning revokes every refresh session of the target account in the same
-  transaction, then publishes the ban to Redis so api-gateway rejects the
-  account's unexpired access tokens (`contracts/authorization.md`).
+  transaction.
 - Administrator actions write immutable `audit_events` rows holding actor,
   target, request ID, and a sanitized detail snapshot, never tokens or secrets.
 - `GET /admin/users` is capped at 200 rows because the contract defines no

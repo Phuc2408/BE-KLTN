@@ -16,16 +16,11 @@ describe('API gateway', () => {
   let upstream: Server;
   let received: { url?: string; body: string; authorization?: string }[];
   const jwt = new JwtService({ secret: SECRET });
-  const token = (role: string, expiresIn = 900, subject = 'user-id'): Promise<string> =>
+  const token = (role: string, expiresIn = 900): Promise<string> =>
     jwt.signAsync(
       { typ: 'access', role },
-      { subject, issuer: 'kltn-identity-service', audience: 'kltn-api', expiresIn },
+      { issuer: 'kltn-identity-service', audience: 'kltn-api', expiresIn },
     );
-  // Accounts named here are banned; "redis-down" simulates an unreachable ban list.
-  const isBanned = (accountId: string): Promise<boolean> =>
-    accountId === 'redis-down'
-      ? Promise.reject(new Error('connection refused'))
-      : Promise.resolve(accountId === 'banned-id');
   const http = (): ReturnType<typeof request> => request(app.getHttpServer());
 
   beforeAll(async () => {
@@ -52,7 +47,7 @@ describe('API gateway', () => {
       bodyParser: false,
       logger: false,
     });
-    configureGateway(app, isBanned);
+    configureGateway(app);
     await app.init();
   });
 
@@ -83,34 +78,6 @@ describe('API gateway', () => {
     const bearer = `Bearer ${await token('user')}`;
     expect((await http().get('/api/users/profile').set('authorization', bearer)).status).toBe(200);
     expect(received[0].authorization).toBe(bearer);
-  });
-
-  it('refuses a still-valid token of a banned account without forwarding it', async () => {
-    const res = await http()
-      .get('/api/users/profile')
-      .set('authorization', `Bearer ${await token('user', 900, 'banned-id')}`);
-
-    expect([res.status, codeOf(res)]).toEqual([423, 'ACCOUNT_BANNED']);
-    expect(received).toHaveLength(0);
-  });
-
-  it('fails closed when the ban list cannot be read', async () => {
-    const res = await http()
-      .get('/api/users/profile')
-      .set('authorization', `Bearer ${await token('user', 900, 'redis-down')}`);
-
-    expect([res.status, codeOf(res)]).toEqual([503, 'DEPENDENCY_UNAVAILABLE']);
-    expect(received).toHaveLength(0);
-  });
-
-  it('refuses a token without a subject', async () => {
-    const unsigned = await jwt.signAsync(
-      { typ: 'access', role: 'user' },
-      { issuer: 'kltn-identity-service', audience: 'kltn-api', expiresIn: 900 },
-    );
-    const res = await http().get('/api/users/profile').set('authorization', `Bearer ${unsigned}`);
-
-    expect(codeOf(res)).toBe('AUTH_ACCESS_TOKEN_INVALID');
   });
 
   it('ignores an expired token on the public refresh route', async () => {

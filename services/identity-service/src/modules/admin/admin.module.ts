@@ -3,7 +3,6 @@ import { AuthModule } from '../auth/auth.module';
 import { AdminController } from './admin.controller';
 import { AdminRepository } from './admin.repository';
 import { AdminService } from './admin.service';
-import { BanList } from './ban-list';
 import { AdminGuard } from './guards/admin.guard';
 
 /**
@@ -14,6 +13,6 @@ import { AdminGuard } from './guards/admin.guard';
 @Module({
   imports: [AuthModule],
   controllers: [AdminController],
-  providers: [AdminService, AdminRepository, AdminGuard, BanList],
+  providers: [AdminService, AdminRepository, AdminGuard],
 })
 export class AdminModule {}

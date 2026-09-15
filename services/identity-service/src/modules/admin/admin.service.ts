@@ -17,7 +17,6 @@ import {
   type AuditEntry,
 } from './admin.repository';
 import { decodeAuditCursor, encodeAuditCursor } from './audit-cursor';
-import { BanList } from './ban-list';
 
 /**
  * `GET /admin/users` is unpaginated in the contract. The cap keeps a growing
@@ -66,7 +65,6 @@ export class AdminService {
     private readonly repository: AdminRepository,
     private readonly tokens: TokenService,
     private readonly config: ConfigService,
-    private readonly banList: BanList,
   ) {}
 
   async statistics(): Promise<AccountStatistics> {
@@ -115,19 +113,6 @@ export class AdminService {
       context,
     });
     if (result.kind === 'unknownAccount') throw userNotFound();
-
-    // Access tokens issued before the ban stay valid until they expire, so tell
-    // the gateway to reject them until then. A timed ban may lapse sooner, and
-    // the key must not block tokens issued after the account is active again.
-    if (banning) {
-      const tokenTtlSeconds = this.config.getOrThrow<number>('jwt.accessTtlSeconds');
-      const untilLapse = bannedUntil
-        ? Math.ceil((bannedUntil.getTime() - now.getTime()) / 1000)
-        : tokenTtlSeconds;
-      await this.banList.add(targetId, Math.min(tokenTtlSeconds, untilLapse));
-    } else {
-      await this.banList.remove(targetId);
-    }
 
     return {};
   }
