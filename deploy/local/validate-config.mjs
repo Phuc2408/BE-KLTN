@@ -28,6 +28,8 @@ const requiredServices = [
   'api-gateway',
   'identity-service',
   'project-service',
+  'compile-api',
+  'compile-worker',
   'postgres',
   'mongodb',
   'redis',
