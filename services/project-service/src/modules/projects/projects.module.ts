@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AssetStorage } from './asset-storage';
 import { FilesController } from './files.controller';
 import { FilesRepository } from './files.repository';
 import { FilesService } from './files.service';
@@ -17,6 +18,7 @@ import { SharingService } from './sharing.service';
     InvitationsController,
   ],
   providers: [
+    AssetStorage,
     ProjectsService,
     ProjectsRepository,
     FilesService,

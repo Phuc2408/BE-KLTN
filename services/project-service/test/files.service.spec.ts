@@ -1,3 +1,5 @@
+import { Readable } from 'node:stream';
+import type { AssetStorage } from '../src/modules/projects/asset-storage';
 import type { FileRow, FilesRepository } from '../src/modules/projects/files.repository';
 import { FilesService } from '../src/modules/projects/files.service';
 import type {
@@ -15,6 +17,7 @@ const ROOT_ID = 'b2c3d4e5-4444-4444-8444-444444444444';
 const NODE_ID = 'c3d4e5f6-3333-4333-8333-333333333333';
 
 type FakeRepository = Record<keyof FilesRepository, jest.Mock>;
+type FakeStorage = Record<keyof AssetStorage, jest.Mock>;
 
 function node(overrides: Partial<FileRow> = {}): FileRow {
   return {
@@ -23,6 +26,7 @@ function node(overrides: Partial<FileRow> = {}): FileRow {
     type: 'file',
     content: 'hello',
     revision: 3,
+    contentType: null,
     ...overrides,
   };
 }
@@ -31,23 +35,46 @@ function node(overrides: Partial<FileRow> = {}): FileRow {
 function setup(
   role: ProjectRole,
   status: ProjectStatus = 'active',
-): { service: FilesService; repository: FakeRepository } {
+): { service: FilesService; repository: FakeRepository; storage: FakeStorage } {
   const project = { id: PROJECT_ID, rootNodeId: ROOT_ID, role, status } as ProjectRow;
-  const projects = new ProjectsService({
-    findForMember: jest.fn().mockResolvedValue(project),
-  } as unknown as ProjectsRepository);
+  const storage: FakeStorage = {
+    put: jest.fn(),
+    get: jest.fn().mockResolvedValue(Readable.from(['bytes'])),
+    copy: jest.fn(),
+    remove: jest.fn(),
+  };
+  const projects = new ProjectsService(
+    { findForMember: jest.fn().mockResolvedValue(project) } as unknown as ProjectsRepository,
+    storage as unknown as AssetStorage,
+  );
   const repository: FakeRepository = {
     listNodes: jest.fn().mockResolvedValue([]),
     findNode: jest.fn().mockResolvedValue(node()),
     createNode: jest.fn().mockResolvedValue('new-node'),
     renameNode: jest.fn().mockResolvedValue(true),
     deleteNode: jest.fn(),
+    assetIdsUnder: jest.fn().mockResolvedValue(['asset-1']),
+    nodePath: jest.fn().mockResolvedValue('images/figure.png'),
     updateFile: jest.fn().mockResolvedValue(true),
   };
   return {
-    service: new FilesService(projects, repository as unknown as FilesRepository),
+    service: new FilesService(
+      projects,
+      repository as unknown as FilesRepository,
+      storage as unknown as AssetStorage,
+    ),
     repository,
+    storage,
   };
+}
+
+function upload(originalname: string, bytes = 'png-bytes'): Express.Multer.File {
+  return {
+    originalname,
+    mimetype: 'image/png',
+    buffer: Buffer.from(bytes),
+    size: bytes.length,
+  } as Express.Multer.File;
 }
 
 async function errorCode(promise: Promise<unknown>): Promise<string> {
@@ -148,6 +175,95 @@ describe('FilesService', () => {
     repository.findNode.mockResolvedValue(node({ type: 'folder', content: null }));
     expect(await errorCode(service.getFile(PROJECT_ID, USER_ID, NODE_ID))).toBe('NODE_NOT_FOUND');
     expect(await errorCode(service.getFile(PROJECT_ID, USER_ID, 'nope'))).toBe('NODE_NOT_FOUND');
+  });
+
+  it('stores an uploaded asset and returns its path from the root', async () => {
+    const { service, repository, storage } = setup('editor');
+    expect(await service.uploadAsset(PROJECT_ID, USER_ID, upload('figure.png'), undefined)).toEqual(
+      {
+        nodeId: 'new-node',
+        name: 'figure.png',
+        path: 'images/figure.png',
+      },
+    );
+    expect(repository.createNode).toHaveBeenCalledWith(
+      PROJECT_ID,
+      ROOT_ID,
+      'figure.png',
+      'asset',
+      'image/png',
+    );
+    expect(storage.put).toHaveBeenCalledWith('new-node', Buffer.from('png-bytes'), 'image/png');
+  });
+
+  it('decodes a UTF-8 file name sent as latin1', async () => {
+    const { service, repository } = setup('editor');
+    const latin1 = Buffer.from('hình ảnh.png', 'utf8').toString('latin1');
+    await service.uploadAsset(PROJECT_ID, USER_ID, upload(latin1), undefined);
+    expect(repository.createNode).toHaveBeenCalledWith(
+      PROJECT_ID,
+      ROOT_ID,
+      'hình ảnh.png',
+      'asset',
+      'image/png',
+    );
+  });
+
+  it('rejects a missing file, a bad name, and a viewer', async () => {
+    const { service, storage } = setup('editor');
+    expect(await errorCode(service.uploadAsset(PROJECT_ID, USER_ID, undefined, undefined))).toBe(
+      'VALIDATION_FAILED',
+    );
+    expect(await errorCode(service.uploadAsset(PROJECT_ID, USER_ID, upload('..'), undefined))).toBe(
+      'VALIDATION_FAILED',
+    );
+    const viewer = setup('viewer').service;
+    expect(
+      await errorCode(viewer.uploadAsset(PROJECT_ID, USER_ID, upload('a.png'), undefined)),
+    ).toBe('PROJECT_FORBIDDEN');
+    expect(storage.put).not.toHaveBeenCalled();
+  });
+
+  it('does not store bytes when the name is taken', async () => {
+    const { service, repository, storage } = setup('editor');
+    repository.createNode.mockResolvedValue(null);
+    expect(
+      await errorCode(service.uploadAsset(PROJECT_ID, USER_ID, upload('a.png'), undefined)),
+    ).toBe('NODE_NAME_CONFLICT');
+    expect(storage.put).not.toHaveBeenCalled();
+  });
+
+  it('removes the node when storing the bytes fails', async () => {
+    const { service, repository, storage } = setup('editor');
+    storage.put.mockRejectedValue(new Error('storage down'));
+    expect(
+      await errorCode(service.uploadAsset(PROJECT_ID, USER_ID, upload('a.png'), undefined)),
+    ).toBe('UNEXPECTED_ERROR');
+    expect(repository.deleteNode).toHaveBeenCalledWith(PROJECT_ID, 'new-node');
+  });
+
+  it('serves only asset nodes that still have their bytes', async () => {
+    const { service, repository, storage } = setup('viewer');
+    expect(await errorCode(service.getAsset(PROJECT_ID, USER_ID, NODE_ID))).toBe('NODE_NOT_FOUND');
+
+    repository.findNode.mockResolvedValue(
+      node({ type: 'asset', name: 'a.png', content: null, contentType: 'image/png' }),
+    );
+    expect(await service.getAsset(PROJECT_ID, USER_ID, NODE_ID)).toMatchObject({
+      name: 'a.png',
+      contentType: 'image/png',
+    });
+
+    storage.get.mockResolvedValue(null);
+    expect(await errorCode(service.getAsset(PROJECT_ID, USER_ID, NODE_ID))).toBe('NODE_NOT_FOUND');
+  });
+
+  it('removes the stored assets of a deleted folder', async () => {
+    const { service, repository, storage } = setup('editor');
+    repository.findNode.mockResolvedValue(node({ type: 'folder', content: null }));
+    await service.deleteNode(PROJECT_ID, USER_ID, NODE_ID);
+    expect(repository.assetIdsUnder).toHaveBeenCalledWith(PROJECT_ID, NODE_ID);
+    expect(storage.remove).toHaveBeenCalledWith(['asset-1']);
   });
 
   it('rejects a save based on an outdated revision', async () => {

@@ -1,7 +1,23 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  Patch,
+  Post,
+  StreamableFile,
+  UploadedFile,
+  UseGuards,
+  UseInterceptors,
+} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import { AccessTokenGuard, CurrentUser } from './access-token.guard';
 import { CreateNodeRequestDto, RenameNodeRequestDto, UpdateFileRequestDto } from './files.dto';
 import { FilesService } from './files.service';
+
+/** Figures and scanned pages; larger files belong outside a LaTeX project. */
+const MAX_ASSET_BYTES = 10 * 1024 * 1024;
 
 @Controller('projects/:projectId')
 @UseGuards(AccessTokenGuard)
@@ -39,6 +55,31 @@ export class FilesController {
     @Param('nodeId') nodeId: string,
   ): Promise<unknown> {
     return this.filesService.deleteNode(projectId, user.id, nodeId);
+  }
+
+  @Post('assets')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_ASSET_BYTES, files: 1 } }))
+  uploadAsset(
+    @CurrentUser() user: CurrentUser,
+    @Param('projectId') projectId: string,
+    @UploadedFile() file: Express.Multer.File | undefined,
+    @Body('parentId') parentId: string | undefined,
+  ): Promise<unknown> {
+    return this.filesService.uploadAsset(projectId, user.id, file, parentId);
+  }
+
+  @Get('assets/:nodeId')
+  async getAsset(
+    @CurrentUser() user: CurrentUser,
+    @Param('projectId') projectId: string,
+    @Param('nodeId') nodeId: string,
+  ): Promise<StreamableFile> {
+    const asset = await this.filesService.getAsset(projectId, user.id, nodeId);
+    return new StreamableFile(asset.body, {
+      type: asset.contentType,
+      // Never rendered inline from the API origin, so an uploaded HTML or SVG cannot run.
+      disposition: `attachment; filename*=UTF-8''${encodeURIComponent(asset.name)}`,
+    });
   }
 
   @Get('files/:nodeId')

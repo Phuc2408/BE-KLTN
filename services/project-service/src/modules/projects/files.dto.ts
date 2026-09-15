@@ -14,7 +14,7 @@ const trim = ({ value }: { value: unknown }): unknown =>
   typeof value === 'string' ? value.trim() : value;
 
 /** One path segment: no separators, and not `.` or `..`. */
-const NODE_NAME = /^(?!\.{1,2}$)[^/\\]+$/;
+export const NODE_NAME = /^(?!\.{1,2}$)[^/\\]+$/;
 const NODE_NAME_MESSAGE = 'name must not contain / or \\ and must not be . or ..';
 
 export class CreateNodeRequestDto {

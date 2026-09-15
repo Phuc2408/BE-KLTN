@@ -23,6 +23,8 @@ Implemented so far, matching `contracts/openapi.yaml`:
 - `DELETE /api/projects/{projectId}/nodes/{nodeId}`
 - `GET /api/projects/{projectId}/files/{nodeId}`
 - `PATCH /api/projects/{projectId}/files/{nodeId}`
+- `POST /api/projects/{projectId}/assets` (multipart `file`, optional `parentId`)
+- `GET /api/projects/{projectId}/assets/{nodeId}`
 - `GET /api/projects/{projectId}/members`
 - `PATCH /api/projects/{projectId}/members/{memberId}`
 - `DELETE /api/projects/{projectId}/members/{memberId}`
@@ -34,7 +36,7 @@ Implemented so far, matching `contracts/openapi.yaml`:
 - `POST /api/invitations/{token}/decline`
 - `GET /health`
 
-Not yet implemented: assets and collaboration endpoints.
+Not yet implemented: collaboration endpoints.
 `pdfUrl` and `lastError` on a file are empty until compile-service exists.
 
 ## Access rules
@@ -43,8 +45,8 @@ Roles follow `contracts/authorization.md`:
 
 | Operation | Roles |
 |---|---|
-| Read project, tree, files, and members; clone | owner, editor, viewer |
-| Create, rename, delete nodes; save files; set main entry | owner, editor |
+| Read project, tree, files, assets, and members; clone | owner, editor, viewer |
+| Create, rename, delete nodes; save files; upload assets; set main entry | owner, editor |
 | Rename, change status, delete the project | owner |
 | Invite, revoke, change member roles, remove members | owner |
 
@@ -60,11 +62,23 @@ Roles follow `contracts/authorization.md`:
 - `expired` is not stored: it is a pending invitation past its deadline.
 - The owner cannot be demoted or removed, and no role change grants `owner`.
 
-After the role check, a node that is not in the project answers
-`404 NODE_NOT_FOUND`. The root node is renamed and deleted only through the
-project endpoints. A save whose `baseRevision` is older than the stored file
-answers `409 FILE_REVISION_CONFLICT`; a save without `baseRevision` always
-overwrites.
+## Files and assets
+
+- After the role check, a node that is not in the project answers
+  `404 NODE_NOT_FOUND`. The root node is renamed and deleted only through the
+  project endpoints.
+- A save whose `baseRevision` is older than the stored file answers
+  `409 FILE_REVISION_CONFLICT`; a save without `baseRevision` always overwrites.
+- Archived and trashed projects are read-only (`409 PROJECT_STATE_CONFLICT`)
+  until restored; status changes, deletion, and sharing still work.
+- Asset bytes live in the S3-compatible bucket `ASSETS_BUCKET` (MinIO locally),
+  in an object named by the node id. Uploads are limited to 10 MB
+  (`413 UPLOAD_TOO_LARGE`). The upload response's `path` is relative to the
+  project root, ready for `\includegraphics`.
+- Downloads are always sent as attachments, so an uploaded HTML or SVG file
+  never renders from the API origin.
+- Deleting a node or a project removes its objects; cloning copies them. A
+  failed object removal only leaves an unreachable object and is logged.
 
 Member names and emails are copied from the access token's `name` and `email`
 claims when the user becomes a member. They are a snapshot: a later profile
@@ -76,10 +90,10 @@ project exists.
 
 ## Run on the host
 
-Start PostgreSQL from the repository root, then run the service:
+Start PostgreSQL and MinIO from the repository root, then run the service:
 
 ```powershell
-docker compose --env-file deploy/local/.env -f deploy/local/compose.yaml up -d postgres
+docker compose --env-file deploy/local/.env -f deploy/local/compose.yaml up -d postgres minio-init
 Copy-Item services/project-service/.env.example services/project-service/.env
 Set-Location services/project-service
 npm ci
@@ -109,4 +123,5 @@ Repositories use plain SQL; schema changes go in `migrations/`.
 npm run lint
 npm test
 npm run build
+npm audit --omit=dev
 ```

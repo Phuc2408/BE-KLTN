@@ -17,6 +17,7 @@ export interface FileRow {
   type: NodeType;
   content: string | null;
   revision: number;
+  contentType: string | null;
 }
 
 /** Every tree change also bumps the project's last-modified time. */
@@ -36,27 +37,31 @@ export class FilesRepository {
 
   async findNode(projectId: string, nodeId: string): Promise<FileRow | null> {
     const [row] = await this.dataSource.query<FileRow[]>(
-      `SELECT id, name, type, content, revision
+      `SELECT id, name, type, content, revision, content_type AS "contentType"
        FROM project_nodes WHERE project_id = $1 AND id = $2`,
       [projectId, nodeId],
     );
     return row ?? null;
   }
 
-  /** Returns the new node id, or `null` when a sibling already uses the name. */
+  /**
+   * Returns the new node id, or `null` when a sibling already uses the name.
+   * Files start empty; assets carry a media type and keep their bytes in storage.
+   */
   async createNode(
     projectId: string,
     parentId: string,
     name: string,
-    type: 'file' | 'folder',
+    type: 'file' | 'folder' | 'asset',
+    contentType: string | null = null,
   ): Promise<string | null> {
     return withNameConflict(async () => {
       const [row] = await this.dataSource.query<{ id: string }[]>(
         `WITH ${TOUCH_PROJECT}
-         INSERT INTO project_nodes (project_id, parent_id, name, type, content)
-         VALUES ($1, $2, $3, $4, $5)
+         INSERT INTO project_nodes (project_id, parent_id, name, type, content, content_type)
+         VALUES ($1, $2, $3, $4, $5, $6)
          RETURNING id`,
-        [projectId, parentId, name, type, type === 'file' ? '' : null],
+        [projectId, parentId, name, type, type === 'file' ? '' : null, contentType],
       );
       return row.id;
     });
@@ -83,6 +88,36 @@ export class FilesRepository {
        DELETE FROM project_nodes WHERE project_id = $1 AND id = $2`,
       [projectId, nodeId],
     );
+  }
+
+  /** Ids of the assets at or below a node, whose stored bytes a delete must remove. */
+  async assetIdsUnder(projectId: string, nodeId: string): Promise<string[]> {
+    const rows = await this.dataSource.query<{ id: string }[]>(
+      `WITH RECURSIVE subtree AS (
+         SELECT id, type FROM project_nodes WHERE project_id = $1 AND id = $2
+         UNION ALL
+         SELECT child.id, child.type FROM project_nodes child JOIN subtree ON child.parent_id = subtree.id
+       )
+       SELECT id FROM subtree WHERE type = 'asset'`,
+      [projectId, nodeId],
+    );
+    return rows.map((row) => row.id);
+  }
+
+  /** Path from the project root, e.g. `images/figure.png`; used by \includegraphics. */
+  async nodePath(nodeId: string): Promise<string> {
+    const [row] = await this.dataSource.query<{ path: string }[]>(
+      `WITH RECURSIVE ancestors AS (
+         SELECT id, parent_id, name, 0 AS depth FROM project_nodes WHERE id = $1
+         UNION ALL
+         SELECT parent.id, parent.parent_id, parent.name, ancestors.depth + 1
+         FROM project_nodes parent JOIN ancestors ON parent.id = ancestors.parent_id
+       )
+       SELECT string_agg(name, '/' ORDER BY depth DESC) AS path
+       FROM ancestors WHERE parent_id IS NOT NULL`,
+      [nodeId],
+    );
+    return row.path;
   }
 
   /**

@@ -1,6 +1,7 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { ApiException } from '../../shared/http';
 import type { CurrentUser } from './access-token.guard';
+import { AssetStorage } from './asset-storage';
 import type { ListProjectsQueryDto } from './projects.dto';
 import {
   ProjectsRepository,
@@ -20,7 +21,10 @@ export const UUID_PATTERN =
 
 @Injectable()
 export class ProjectsService {
-  constructor(private readonly repository: ProjectsRepository) {}
+  constructor(
+    private readonly repository: ProjectsRepository,
+    private readonly storage: AssetStorage,
+  ) {}
 
   async list(userId: string, query: ListProjectsQueryDto): Promise<{ projects: unknown[] }> {
     const rows = await this.repository.listForMember(userId, {
@@ -63,7 +67,9 @@ export class ProjectsService {
 
   async delete(projectId: string, userId: string): Promise<Empty> {
     await this.requireRole(projectId, userId, OWNER);
+    const assetIds = await this.repository.assetIds(projectId);
     await this.repository.delete(projectId);
+    await this.storage.remove(assetIds);
     return {};
   }
 
@@ -81,13 +87,21 @@ export class ProjectsService {
 
   async clone(projectId: string, user: CurrentUser): Promise<{ projectId: string }> {
     const source = await this.requireRole(projectId, user.id, ANY_ROLE);
-    const cloneId = await this.repository.clone(
+    const clone = await this.repository.clone(
       source.id,
       user,
       `${source.title} (copy)`.slice(0, 160),
       source.mainNodeId,
     );
-    return { projectId: cloneId };
+    try {
+      await this.storage.copy(clone.assetCopies);
+    } catch (error) {
+      // A clone whose images are missing is worse than no clone.
+      await this.repository.delete(clone.projectId);
+      await this.storage.remove(clone.assetCopies.map((copy) => copy.to));
+      throw error;
+    }
+    return { projectId: clone.projectId };
   }
 
   async setMainEntry(projectId: string, userId: string, nodeId: string): Promise<Empty> {

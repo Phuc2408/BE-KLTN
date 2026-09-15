@@ -99,13 +99,16 @@ export class ProjectsRepository {
     });
   }
 
-  /** Copies the project and its whole tree; the caller becomes the only member. */
+  /**
+   * Copies the project and its whole tree; the caller becomes the only member.
+   * Returns the asset ids whose stored bytes must be copied to the new nodes.
+   */
   clone(
     sourceId: string,
     owner: CurrentUser,
     title: string,
     mainNodeId: string | null,
-  ): Promise<string> {
+  ): Promise<{ projectId: string; assetCopies: { from: string; to: string }[] }> {
     return this.dataSource.transaction(async (manager) => {
       const [project] = await manager.query<{ id: string }[]>(
         'INSERT INTO projects (title) VALUES ($1) RETURNING id',
@@ -113,16 +116,17 @@ export class ProjectsRepository {
       );
       await addOwner(manager, project.id, owner);
 
-      const nodes = await manager.query<{ id: string; parentId: string | null }[]>(
-        'SELECT id, parent_id AS "parentId" FROM project_nodes WHERE project_id = $1',
+      const nodes = await manager.query<{ id: string; parentId: string | null; type: string }[]>(
+        'SELECT id, parent_id AS "parentId", type FROM project_nodes WHERE project_id = $1',
         [sourceId],
       );
       const newIds = new Map(nodes.map((node) => [node.id, randomUUID()]));
       // Foreign keys are checked at the end of the statement, so parents and
       // children can be inserted together in any order.
       await manager.query(
-        `INSERT INTO project_nodes (id, project_id, parent_id, name, type, content)
-         SELECT copy.new_id, $1, copy.new_parent_id, source.name, source.type, source.content
+        `INSERT INTO project_nodes (id, project_id, parent_id, name, type, content, content_type)
+         SELECT copy.new_id, $1, copy.new_parent_id, source.name, source.type, source.content,
+                source.content_type
          FROM unnest($2::uuid[], $3::uuid[], $4::uuid[]) AS copy(old_id, new_id, new_parent_id)
          JOIN project_nodes source ON source.id = copy.old_id`,
         [
@@ -142,8 +146,19 @@ export class ProjectsRepository {
           newIds.get(mainNodeId),
         ]);
       }
-      return project.id;
+      const assetCopies = nodes
+        .filter((node) => node.type === 'asset')
+        .map((node) => ({ from: node.id, to: newIds.get(node.id)! }));
+      return { projectId: project.id, assetCopies };
     });
+  }
+
+  async assetIds(projectId: string): Promise<string[]> {
+    const rows = await this.dataSource.query<{ id: string }[]>(
+      `SELECT id FROM project_nodes WHERE project_id = $1 AND type = 'asset'`,
+      [projectId],
+    );
+    return rows.map((row) => row.id);
   }
 
   async delete(projectId: string): Promise<void> {

@@ -1,4 +1,5 @@
 import type { CurrentUser } from '../src/modules/projects/access-token.guard';
+import type { AssetStorage } from '../src/modules/projects/asset-storage';
 import type {
   ProjectFilter,
   ProjectRole,
@@ -32,21 +33,31 @@ type FakeRepository = Record<keyof ProjectsRepository, jest.Mock>;
 function setup(role: ProjectRole | null): {
   service: ProjectsService;
   repository: FakeRepository;
+  storage: { copy: jest.Mock; remove: jest.Mock };
 } {
   const repository: FakeRepository = {
     listForMember: jest.fn().mockResolvedValue([]),
     findForMember: jest.fn().mockResolvedValue(role ? project(role) : null),
     create: jest.fn().mockResolvedValue(PROJECT_ID),
-    clone: jest.fn().mockResolvedValue('clone-id'),
+    clone: jest.fn().mockResolvedValue({
+      projectId: 'clone-id',
+      assetCopies: [{ from: 'asset-a', to: 'asset-b' }],
+    }),
+    assetIds: jest.fn().mockResolvedValue(['asset-a']),
     delete: jest.fn(),
     rename: jest.fn(),
     setStatus: jest.fn(),
     findNode: jest.fn().mockResolvedValue({ id: MAIN_ID, name: 'main.tex', type: 'file' }),
     setMainNode: jest.fn(),
   };
+  const storage = { copy: jest.fn(), remove: jest.fn() };
   return {
-    service: new ProjectsService(repository as unknown as ProjectsRepository),
+    service: new ProjectsService(
+      repository as unknown as ProjectsRepository,
+      storage as unknown as AssetStorage,
+    ),
     repository,
+    storage,
   };
 }
 
@@ -95,6 +106,21 @@ describe('ProjectsService', () => {
     const { service, repository } = setup('viewer');
     expect(await service.clone(PROJECT_ID, USER)).toEqual({ projectId: 'clone-id' });
     expect(repository.clone).toHaveBeenCalledWith(PROJECT_ID, USER, 'Thesis (copy)', MAIN_ID);
+  });
+
+  it('copies stored assets for a clone and removes the clone if copying fails', async () => {
+    const { service, repository, storage } = setup('owner');
+    storage.copy.mockRejectedValue(new Error('storage down'));
+    expect(await errorCode(service.clone(PROJECT_ID, USER))).toBe('UNEXPECTED_ERROR');
+    expect(storage.copy).toHaveBeenCalledWith([{ from: 'asset-a', to: 'asset-b' }]);
+    expect(repository.delete).toHaveBeenCalledWith('clone-id');
+    expect(storage.remove).toHaveBeenCalledWith(['asset-b']);
+  });
+
+  it('removes stored assets after deleting a project', async () => {
+    const { service, storage } = setup('owner');
+    await service.delete(PROJECT_ID, USER_ID);
+    expect(storage.remove).toHaveBeenCalledWith(['asset-a']);
   });
 
   it('names the owner only on projects shared with the caller', async () => {

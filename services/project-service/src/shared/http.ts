@@ -4,6 +4,7 @@ import {
   Catch,
   HttpException,
   HttpStatus,
+  PayloadTooLargeException,
   type ExceptionFilter,
 } from '@nestjs/common';
 import type { Response } from 'express';
@@ -29,8 +30,11 @@ export class GlobalExceptionFilter implements ExceptionFilter {
     let message = 'An unexpected error occurred';
     let details: unknown;
 
-    if ((exception as { type?: unknown } | null)?.type === 'entity.too.large') {
-      // Raised by the JSON body parser before any controller runs.
+    if (
+      exception instanceof PayloadTooLargeException ||
+      (exception as { type?: unknown } | null)?.type === 'entity.too.large'
+    ) {
+      // Raised by the upload interceptor, or by the JSON body parser before any controller runs.
       status = HttpStatus.PAYLOAD_TOO_LARGE;
       code = 'UPLOAD_TOO_LARGE';
       message = 'Request body exceeds the size limit';
