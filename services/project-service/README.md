@@ -17,10 +17,16 @@ Implemented so far, matching `contracts/openapi.yaml`:
 - `POST /api/projects/{projectId}/clone`
 - `PATCH /api/projects/{projectId}/main-entry`
 - `PATCH /api/projects/{projectId}/status`
+- `GET /api/projects/{projectId}/tree`
+- `POST /api/projects/{projectId}/nodes`
+- `PATCH /api/projects/{projectId}/nodes/{nodeId}`
+- `DELETE /api/projects/{projectId}/nodes/{nodeId}`
+- `GET /api/projects/{projectId}/files/{nodeId}`
+- `PATCH /api/projects/{projectId}/files/{nodeId}`
 - `GET /health`
 
-Not yet implemented: tree, nodes, files, assets, members, invitations, and
-collaboration endpoints.
+Not yet implemented: assets, members, invitations, and collaboration endpoints.
+`pdfUrl` and `lastError` on a file are empty until compile-service exists.
 
 ## Access rules
 
@@ -28,9 +34,15 @@ Roles follow `contracts/authorization.md`:
 
 | Operation | Roles |
 |---|---|
-| Read, clone | owner, editor, viewer |
-| Set main entry | owner, editor |
-| Rename, change status, delete | owner |
+| Read project, tree, and files; clone | owner, editor, viewer |
+| Create, rename, delete nodes; save files; set main entry | owner, editor |
+| Rename, change status, delete the project | owner |
+
+After the role check, a node that is not in the project answers
+`404 NODE_NOT_FOUND`. The root node is renamed and deleted only through the
+project endpoints. A save whose `baseRevision` is older than the stored file
+answers `409 FILE_REVISION_CONFLICT`; a save without `baseRevision` always
+overwrites.
 
 Member names and emails are copied from the access token's `name` and `email`
 claims when the user becomes a member. They are a snapshot: a later profile
