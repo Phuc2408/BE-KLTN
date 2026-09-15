@@ -11,11 +11,12 @@ import {
 
 type Empty = Record<string, never>;
 
-const ANY_ROLE: ProjectRole[] = ['owner', 'editor', 'viewer'];
-const EDITORS: ProjectRole[] = ['owner', 'editor'];
+export const ANY_ROLE: ProjectRole[] = ['owner', 'editor', 'viewer'];
+export const EDITORS: ProjectRole[] = ['owner', 'editor'];
 const OWNER: ProjectRole[] = ['owner'];
 
-const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+export const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 @Injectable()
 export class ProjectsService {
@@ -109,11 +110,7 @@ export class ProjectsService {
    * An unknown project and a project the caller cannot use both answer 403,
    * so the response never reveals whether someone else's project exists.
    */
-  private async requireRole(
-    projectId: string,
-    userId: string,
-    roles: ProjectRole[],
-  ): Promise<ProjectRow> {
+  async requireRole(projectId: string, userId: string, roles: ProjectRole[]): Promise<ProjectRow> {
     const project = UUID_PATTERN.test(projectId)
       ? await this.repository.findForMember(projectId, userId)
       : null;
