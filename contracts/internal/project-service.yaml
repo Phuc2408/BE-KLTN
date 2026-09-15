@@ -1,0 +1,151 @@
+openapi: 3.1.0
+info:
+  title: project-service internal API
+  version: 1.0.0
+  description: >-
+    Service-to-service calls into project-service. These routes live under
+    /internal, which api-gateway never proxies, and require the shared
+    X-Internal-Token. See docs/adr/0002-compile-service.md.
+  license:
+    name: MIT
+    identifier: MIT
+servers:
+  - url: http://project-service:3002
+    description: Local Compose network
+security:
+  - internalToken: []
+paths:
+  /internal/projects/{projectId}/members/{userId}:
+    get:
+      operationId: getProjectAccess
+      summary: Role of one account in a project, for authorizing compile requests.
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+        - in: path
+          name: userId
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: The account is a member
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ProjectAccess'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404':
+          description: The project does not exist or the account is not a member
+          content:
+            application/json:
+              schema: {$ref: '../openapi.yaml#/components/schemas/ErrorResponse'}
+  /internal/projects/{projectId}/compile-source:
+    get:
+      operationId: getCompileSource
+      summary: Snapshot of every text file and asset needed to compile a project.
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+      responses:
+        '200':
+          description: Current project contents
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CompileSource'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404':
+          description: Project not found
+          content:
+            application/json:
+              schema: {$ref: '../openapi.yaml#/components/schemas/ErrorResponse'}
+        '422':
+          description: The project has no main entry (INVALID_MAIN_ENTRY)
+          content:
+            application/json:
+              schema: {$ref: '../openapi.yaml#/components/schemas/ErrorResponse'}
+  /internal/projects/{projectId}/compile-result:
+    put:
+      operationId: reportCompileResult
+      summary: Record a finished compile job as the project's latest result.
+      description: >-
+        Idempotent. A report whose finishedAt is older than the stored result is
+        ignored, so late or repeated deliveries cannot overwrite a newer build.
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CompileResult'}
+      responses:
+        '204': {description: Recorded or ignored as outdated}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404':
+          description: Project not found
+          content:
+            application/json:
+              schema: {$ref: '../openapi.yaml#/components/schemas/ErrorResponse'}
+components:
+  securitySchemes:
+    internalToken:
+      type: apiKey
+      in: header
+      name: X-Internal-Token
+  parameters:
+    ProjectId:
+      in: path
+      name: projectId
+      required: true
+      schema: {type: string, format: uuid}
+  responses:
+    Unauthorized:
+      description: Missing or wrong X-Internal-Token
+      content:
+        application/json:
+          schema: {$ref: '../openapi.yaml#/components/schemas/ErrorResponse'}
+  schemas:
+    ProjectAccess:
+      type: object
+      required: [role, status]
+      properties:
+        role: {$ref: '../openapi.yaml#/components/schemas/ProjectRole'}
+        status: {$ref: '../openapi.yaml#/components/schemas/ProjectStatus'}
+    CompileSource:
+      type: object
+      required: [projectId, mainPath, files, assets]
+      properties:
+        projectId: {type: string, format: uuid}
+        mainPath:
+          type: string
+          description: Path of the main .tex file relative to the project root.
+          examples: [main.tex]
+        files:
+          type: array
+          items:
+            type: object
+            required: [path, content]
+            properties:
+              path: {type: string, examples: [chapters/intro.tex]}
+              content: {type: string}
+        assets:
+          type: array
+          items:
+            type: object
+            required: [path, downloadUrl]
+            properties:
+              path: {type: string, examples: [images/figure.png]}
+              downloadUrl:
+                type: string
+                format: uri
+                description: >-
+                  Presigned GET URL on the internal storage endpoint, valid for a
+                  few minutes. Only reachable from the backend network.
+    CompileResult:
+      type: object
+      additionalProperties: false
+      required: [jobId, status, finishedAt]
+      properties:
+        jobId: {type: string, format: uuid}
+        status: {type: string, enum: [succeeded, failed]}
+        finishedAt: {type: string, format: date-time}
+        error:
+          type: string
+          maxLength: 4000
+          description: First LaTeX error lines when status is failed.

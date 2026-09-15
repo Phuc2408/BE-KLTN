@@ -16,6 +16,7 @@ BE-KLTN/
 ├── contracts/
 │   ├── openapi.yaml
 │   ├── asyncapi.yaml
+│   ├── internal/            # service-to-service OpenAPI, never routed by the gateway
 │   ├── protobuf/
 │   │   ├── identity/v1/
 │   │   ├── project/v1/
@@ -218,6 +219,9 @@ services/compile-service/
 
 Application code remains under `internal` so other Go modules cannot import the
 compile service's private business implementation.
+
+`compile-service` uses a flatter package layout under `internal` instead of the
+layers above; see [ADR 0002](../adr/0002-compile-service.md).
 
 ## Python service layout
 
