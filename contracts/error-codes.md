@@ -30,7 +30,7 @@ should branch on `code`, not localized `message` text.
 | 409 | `MEMBER_STATE_CONFLICT` | Membership change is not allowed, e.g. demoting or removing the owner. |
 | 410 | `PASSWORD_RESET_EXPIRED` | Reset token is expired or was already consumed. |
 | 410 | `INVITATION_EXPIRED` | Invitation has expired. |
-| 413 | `UPLOAD_TOO_LARGE` | Asset or guideline file exceeds the configured limit. |
+| 413 | `UPLOAD_TOO_LARGE` | Asset, guideline file, or request body exceeds the configured limit. |
 | 422 | `INVALID_MAIN_ENTRY` | Selected node is not a compilable `.tex` file in the project. |
 | 423 | `ACCOUNT_BANNED` | Account is banned, optionally until a supplied time. |
 | 429 | `RATE_LIMITED` | Caller exceeded endpoint quota; honor `Retry-After`. |
