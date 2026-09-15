@@ -1,0 +1,125 @@
+import type {
+  ProjectFilter,
+  ProjectRole,
+  ProjectRow,
+  ProjectsRepository,
+} from '../src/modules/projects/projects.repository';
+import { ProjectsService } from '../src/modules/projects/projects.service';
+import { ApiException } from '../src/shared/http';
+
+const PROJECT_ID = 'a1b2c3d4-1111-4111-8111-111111111111';
+const USER_ID = 'e5f6a7b8-2222-4222-8222-222222222222';
+const MAIN_ID = 'c3d4e5f6-3333-4333-8333-333333333333';
+
+function project(role: ProjectRole): ProjectRow {
+  return {
+    id: PROJECT_ID,
+    title: 'Thesis',
+    status: 'active',
+    rootNodeId: 'root',
+    mainNodeId: MAIN_ID,
+    createdAt: new Date('2026-01-01T00:00:00.000Z'),
+    updatedAt: new Date('2026-01-02T00:00:00.000Z'),
+    role,
+  };
+}
+
+type FakeRepository = Record<keyof ProjectsRepository, jest.Mock>;
+
+function setup(role: ProjectRole | null): {
+  service: ProjectsService;
+  repository: FakeRepository;
+} {
+  const repository: FakeRepository = {
+    listForMember: jest.fn().mockResolvedValue([]),
+    findForMember: jest.fn().mockResolvedValue(role ? project(role) : null),
+    create: jest.fn().mockResolvedValue(PROJECT_ID),
+    clone: jest.fn().mockResolvedValue('clone-id'),
+    delete: jest.fn(),
+    rename: jest.fn(),
+    setStatus: jest.fn(),
+    findNode: jest.fn().mockResolvedValue({ id: MAIN_ID, name: 'main.tex', type: 'file' }),
+    setMainNode: jest.fn(),
+  };
+  return {
+    service: new ProjectsService(repository as unknown as ProjectsRepository),
+    repository,
+  };
+}
+
+async function errorCode(promise: Promise<unknown>): Promise<string> {
+  try {
+    await promise;
+    return 'NO_ERROR';
+  } catch (error) {
+    return error instanceof ApiException ? error.code : 'UNEXPECTED_ERROR';
+  }
+}
+
+describe('ProjectsService', () => {
+  it('returns 403 for a project the caller is not a member of', async () => {
+    const { service } = setup(null);
+    expect(await errorCode(service.get(PROJECT_ID, USER_ID))).toBe('PROJECT_FORBIDDEN');
+  });
+
+  it('returns 403 for a malformed project id without querying', async () => {
+    const { service, repository } = setup('owner');
+    expect(await errorCode(service.get('not-a-uuid', USER_ID))).toBe('PROJECT_FORBIDDEN');
+    expect(repository.findForMember).not.toHaveBeenCalled();
+  });
+
+  it.each(['editor', 'viewer'] as const)('lets only the owner delete, not a %s', async (role) => {
+    const { service, repository } = setup(role);
+    expect(await errorCode(service.delete(PROJECT_ID, USER_ID))).toBe('PROJECT_FORBIDDEN');
+    expect(await errorCode(service.rename(PROJECT_ID, USER_ID, 'New'))).toBe('PROJECT_FORBIDDEN');
+    expect(await errorCode(service.setStatus(PROJECT_ID, USER_ID, 'trashed'))).toBe(
+      'PROJECT_FORBIDDEN',
+    );
+    expect(repository.delete).not.toHaveBeenCalled();
+  });
+
+  it('lets a viewer clone the project as its owner', async () => {
+    const { service, repository } = setup('viewer');
+    expect(await service.clone(PROJECT_ID, USER_ID)).toEqual({ projectId: 'clone-id' });
+    expect(repository.clone).toHaveBeenCalledWith(PROJECT_ID, USER_ID, 'Thesis (copy)', MAIN_ID);
+  });
+
+  it('rejects a main entry that is not a .tex file', async () => {
+    const { service, repository } = setup('editor');
+    repository.findNode.mockResolvedValue({ id: MAIN_ID, name: 'figure.png', type: 'asset' });
+    expect(await errorCode(service.setMainEntry(PROJECT_ID, USER_ID, MAIN_ID))).toBe(
+      'INVALID_MAIN_ENTRY',
+    );
+    expect(repository.setMainNode).not.toHaveBeenCalled();
+  });
+
+  it('does not let a viewer change the main entry', async () => {
+    const { service } = setup('viewer');
+    expect(await errorCode(service.setMainEntry(PROJECT_ID, USER_ID, MAIN_ID))).toBe(
+      'PROJECT_FORBIDDEN',
+    );
+  });
+
+  it.each([
+    ['all', { status: undefined, sharedOnly: false }],
+    ['shared', { status: undefined, sharedOnly: true }],
+    ['trashed', { status: 'trashed', sharedOnly: false }],
+  ] as const)('maps view=%s to a repository filter', async (view, expected) => {
+    const { service, repository } = setup('owner');
+    await service.list(USER_ID, { view, search: '' });
+    expect(repository.listForMember).toHaveBeenCalledWith(USER_ID, {
+      ...expected,
+      search: undefined,
+    } satisfies ProjectFilter);
+  });
+
+  it('escapes LaTeX special characters in the default main file', async () => {
+    const { service, repository } = setup(null);
+    await service.create(USER_ID, 'R&D 100%');
+    expect(repository.create).toHaveBeenCalledWith(
+      USER_ID,
+      'R&D 100%',
+      expect.stringContaining('\\title{R\\&{}D 100\\%{}}'),
+    );
+  });
+});
