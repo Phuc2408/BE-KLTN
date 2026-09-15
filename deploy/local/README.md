@@ -2,7 +2,8 @@
 
 This Compose stack provides development-only infrastructure and runnable
 application services as they are implemented. It currently includes the NestJS
-API gateway, identity service, and project service.
+API gateway, identity service, project service, and compile service (API and
+worker).
 
 ## Requirements
 
@@ -28,6 +29,7 @@ docker compose --env-file deploy/local/.env -f deploy/local/compose.yaml ps
 | API gateway (frontend entry point) | `http://localhost:3000/api` | `http://api-gateway:3000/api` |
 | Identity service (internal; reach it through the gateway) | not published | `http://identity-service:3001` |
 | Project service (internal; reach it through the gateway) | not published | `http://project-service:3002` |
+| Compile API (internal; reach it through the gateway) | not published | `http://compile-api:3003` |
 | PostgreSQL | `localhost:5432` | `postgres:5432` |
 | MongoDB | `localhost:27017` | `mongodb:27017` |
 | Redis | `localhost:6379` | `redis:6379` |

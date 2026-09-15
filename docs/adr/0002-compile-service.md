@@ -31,6 +31,7 @@ read files and run shell commands, so untrusted documents must be contained.
   ├── cmd/api/main.go
   ├── cmd/worker/main.go
   ├── internal/
+  │   ├── config/      # environment settings
   │   ├── jobs/        # job model and PostgreSQL repository
   │   ├── queue/       # Redis Streams producer and consumer
   │   ├── storage/     # S3-compatible output storage
@@ -43,8 +44,9 @@ read files and run shell commands, so untrusted documents must be contained.
   ```
 
 - One image for both binaries: build Go in `golang`, copy the binaries into
-  `texlive/texlive` (full scheme, no documentation), pinned to a dated
-  `TL2026-YYYY-MM-DD` tag. Font caches are generated at image build time.
+  `texlive/texlive:latest-full` (full scheme, no documentation), pinned by
+  digest because Docker Hub publishes no dated tags for the current release.
+  Font caches are generated at image build time.
 
 ### Flow
 
@@ -73,9 +75,11 @@ read files and run shell commands, so untrusted documents must be contained.
 6. The editor polls `GET .../compilations/{jobId}` until the job finishes.
 
 PostgreSQL is the source of truth for job state; Redis only delivers job ids.
-Entries left unacknowledged by a crashed worker are reclaimed after the compile
-timeout, and a job already finished in the database is acknowledged without
-running again.
+A worker gives a job up once its budget (the compile timeout plus room for the
+surrounding calls) expires, and the queue offers an unacknowledged entry to
+another worker only a minute later, so a slow worker is never still compiling
+when a second one starts on the same build directory. A job already finished in
+the database is acknowledged without running again.
 
 ### Sandbox
 

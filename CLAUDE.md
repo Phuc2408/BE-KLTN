@@ -10,7 +10,7 @@
 # Local stack (Docker Compose)
 
 Run from the repository root. The stack starts `api-gateway`, `identity-service`,
-`project-service`, and all infrastructure (postgres, mongodb, redis, minio, mailpit).
+`project-service`, `compile-api`, `compile-worker`, and all infrastructure (postgres, mongodb, redis, minio, mailpit).
 
 ```bash
 # Start or update everything. Always pass --build after code changes, or the
