@@ -13,6 +13,10 @@ data; all logic is in `src/gateway.ts`.
   the admin role (`403 ADMIN_REQUIRED`). Public routes ignore tokens, because
   the frontend sends its expired token to `/auth/refresh`. Services still
   verify the forwarded token themselves.
+- **Banned accounts**: a token whose account was banned after it was issued
+  answers `423 ACCOUNT_BANNED`. The gateway reads the ban from Redis (see
+  `contracts/authorization.md`); if Redis is unreachable, authenticated routes
+  answer `503 DEPENDENCY_UNAVAILABLE` instead of letting the request through.
 - **Rate limiting** in memory: 300 requests per minute per address overall, 10
   per minute on register, login, forgot-password, and reset-password. Limits
   are per gateway instance.

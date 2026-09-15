@@ -5,6 +5,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { NextFunction, Request, Response } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import helmet from 'helmet';
+import Redis from 'ioredis';
 import {
   createProxyMiddleware,
   debugProxyErrorsPlugin,
@@ -17,7 +18,7 @@ import {
  *   1. Header bảo mật + CORS
  *   2. Giới hạn số lần gọi (rate limit)
  *   3. Tìm service phụ trách path
- *   4. Kiểm tra đăng nhập
+ *   4. Kiểm tra đăng nhập và tài khoản có bị ban không
  *   5. Chuyển tiếp request sang service
  * Bước nào không đạt thì trả lỗi ngay và dừng.
  */
@@ -45,7 +46,10 @@ interface ServiceRoute {
 // Hàm chính: main.ts gọi hàm này để lắp gateway
 // ---------------------------------------------------------------------------
 
-export function configureGateway(app: NestExpressApplication): void {
+/** Trả `true` nếu tài khoản đang bị ban; ném lỗi nếu không kiểm tra được. */
+export type BanCheck = (accountId: string) => Promise<boolean>;
+
+export function configureGateway(app: NestExpressApplication, isBanned: BanCheck): void {
   const routes = buildServiceRoutes();
   const jwt = createJwtVerifier();
 
@@ -84,6 +88,17 @@ export function configureGateway(app: NestExpressApplication): void {
           'AUTH_ACCESS_TOKEN_INVALID',
           'Access token is missing or invalid',
         );
+      }
+      // Token còn hạn nhưng tài khoản vừa bị ban: chặn ngay, không đợi token hết hạn
+      let banned: boolean;
+      try {
+        banned = await isBanned(user.sub);
+      } catch {
+        // Không biết được trạng thái ban thì không cho qua
+        return sendError(res, 503, 'DEPENDENCY_UNAVAILABLE', 'A backend service is unavailable');
+      }
+      if (banned) {
+        return sendError(res, 423, 'ACCOUNT_BANNED', 'Account is banned');
       }
       if (req.path.startsWith('/api/admin') && user.role !== 'admin') {
         return sendError(res, 403, 'ADMIN_REQUIRED', 'Administrator access is required');
@@ -169,18 +184,31 @@ function createJwtVerifier(): JwtService {
 async function verifyToken(
   jwt: JwtService,
   authorizationHeader: string | undefined,
-): Promise<{ role?: string } | null> {
+): Promise<{ sub: string; role?: string } | null> {
   if (!authorizationHeader?.startsWith('Bearer ')) {
     return null;
   }
 
   const token = authorizationHeader.slice('Bearer '.length);
   try {
-    const claims = await jwt.verifyAsync<{ typ?: string; role?: string }>(token);
-    return claims.typ === 'access' ? claims : null; // chỉ nhận access token, không nhận loại khác
+    const claims = await jwt.verifyAsync<{ typ?: string; sub?: string; role?: string }>(token);
+    // chỉ nhận access token có chủ sở hữu, không nhận loại khác
+    return claims.typ === 'access' && claims.sub ? { sub: claims.sub, role: claims.role } : null;
   } catch {
     return null; // sai chữ ký, hết hạn, sai issuer...
   }
+}
+
+/**
+ * Khi admin ban một tài khoản, identity-service ghi khóa `identity:banned:{id}`
+ * vào Redis, sống bằng thời hạn access token. Xem contracts/authorization.md.
+ */
+export function createRedisBanCheck(): BanCheck {
+  const redis = new Redis(readEnv('REDIS_URL'), {
+    maxRetriesPerRequest: 1,
+    commandTimeout: 1_000, // Redis treo thì trả 503 sau 1 giây, không giữ request mãi
+  });
+  return async (accountId) => (await redis.exists(`identity:banned:${accountId}`)) === 1;
 }
 
 // ---------------------------------------------------------------------------

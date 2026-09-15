@@ -25,6 +25,14 @@ Rules and invariants:
   matches the invitation email.
 - A banned user immediately loses REST and realtime access; all refresh tokens
   and collaboration tokens are revoked or rejected.
+- Ban propagation: when an administrator bans an account, identity-service
+  revokes its refresh sessions and sets the Redis key
+  `identity:banned:{accountId}` with a lifetime of the access-token TTL, or less
+  when a timed ban lapses sooner. Unbanning deletes the key. api-gateway rejects
+  any authenticated request whose token subject has the key with
+  `423 ACCOUNT_BANNED`, and answers `503 DEPENDENCY_UNAVAILABLE` when it cannot
+  read the key. Only identity-service writes these keys; only api-gateway reads
+  them. Services behind the gateway rely on this check.
 - Admin role does not bypass project membership. This prevents account support
   tools from becoming a document-data backdoor.
 - `viewer` collaboration tokens map to Hocuspocus `readonly`; update frames from
