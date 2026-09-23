@@ -26,10 +26,15 @@ const (
 )
 
 type fakeJobs struct {
-	job      jobs.Job
-	created  bool
-	getErr   error
-	failedID string
+	job       jobs.Job
+	created   bool
+	getErr    error
+	failedID  string
+	abandoned []jobs.Job
+}
+
+func (f *fakeJobs) AbandonExpiredForProject(context.Context, string) ([]jobs.Job, error) {
+	return f.abandoned, nil
 }
 
 func (f *fakeJobs) CreateOrGetOpen(context.Context, string, string) (jobs.Job, bool, error) {
@@ -68,6 +73,13 @@ func (f fakeAccess) Role(context.Context, string, string) (string, error) {
 		return "", projects.ErrNotMember
 	}
 	return f.role, nil
+}
+
+type fakeReporter struct{ reports []projects.Result }
+
+func (f *fakeReporter) ReportResult(_ context.Context, _ string, result projects.Result) error {
+	f.reports = append(f.reports, result)
+	return nil
 }
 
 type fakeOutputs struct{ pdf string }
@@ -181,6 +193,24 @@ func TestCompileReturnsOpenJobWithoutQueueingAgain(t *testing.T) {
 	}
 }
 
+func TestCompileReportsAnAbandonedJobBeforeQueueingTheNextOne(t *testing.T) {
+	server, store, _ := setup("owner")
+	finishedAt := time.Now()
+	store.abandoned = []jobs.Job{{ID: "old-job", ProjectID: projectID, Status: jobs.Failed, FinishedAt: &finishedAt}}
+	reporter := &fakeReporter{}
+	server.Reporter = reporter
+
+	got := send(t, server, http.MethodPost, "/api/projects/"+projectID+"/compilations", token(t, nil))
+
+	if got.Code != http.StatusAccepted || len(reporter.reports) != 1 {
+		t.Fatalf("status %d reports %+v; want accepted with one abandoned report", got.Code, reporter.reports)
+	}
+	report := reporter.reports[0]
+	if report.JobID != "old-job" || report.Status != "failed" || report.Error == "" {
+		t.Errorf("report = %+v, want failed COMPILE_ABANDONED result", report)
+	}
+}
+
 func TestCompileFailsTheJobWhenTheQueueIsDown(t *testing.T) {
 	server, store, q := setup("owner")
 	q.err = errors.New("redis down")
@@ -211,6 +241,9 @@ func TestGetJobOnlyExposesPDFWhenSucceeded(t *testing.T) {
 	pdf := send(t, server, http.MethodGet, path+"/pdf", token(t, nil))
 	if pdf.Code != http.StatusOK || pdf.Header().Get("Content-Type") != "application/pdf" || pdf.Body.String() != "%PDF-1.7" {
 		t.Errorf("PDF: status %d type %q body %q", pdf.Code, pdf.Header().Get("Content-Type"), pdf.Body.String())
+	}
+	if got := pdf.Header().Get("Content-Length"); got != "" {
+		t.Errorf("PDF Content-Length = %q; streaming responses must not predeclare a length", got)
 	}
 }
 

@@ -9,7 +9,6 @@ import (
 	"log"
 	"net/http"
 	"regexp"
-	"strconv"
 	"time"
 
 	"kltn/compile-service/internal/jobs"
@@ -18,6 +17,7 @@ import (
 )
 
 type JobStore interface {
+	AbandonExpiredForProject(ctx context.Context, projectID string) ([]jobs.Job, error)
 	CreateOrGetOpen(ctx context.Context, projectID, userID string) (jobs.Job, bool, error)
 	Get(ctx context.Context, projectID, jobID string) (jobs.Job, error)
 	MarkFailed(ctx context.Context, jobID, errorCode string) error
@@ -31,17 +31,22 @@ type AccessChecker interface {
 	Role(ctx context.Context, projectID, userID string) (string, error)
 }
 
+type ResultReporter interface {
+	ReportResult(ctx context.Context, projectID string, result projects.Result) error
+}
+
 type PDFSource interface {
 	OpenPDF(ctx context.Context, jobID string) (io.ReadCloser, int64, error)
 }
 
 type Server struct {
-	Jobs    JobStore
-	Queue   Enqueuer
-	Access  AccessChecker
-	Outputs PDFSource
-	Tokens  *TokenVerifier
-	Healthy func(ctx context.Context) error
+	Jobs     JobStore
+	Queue    Enqueuer
+	Access   AccessChecker
+	Reporter ResultReporter
+	Outputs  PDFSource
+	Tokens   *TokenVerifier
+	Healthy  func(ctx context.Context) error
 }
 
 var uuidPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$`)
@@ -67,6 +72,22 @@ func (s *Server) compile(w http.ResponseWriter, r *http.Request) {
 	projectID, userID, ok := s.authorize(w, r, "owner", "editor")
 	if !ok {
 		return
+	}
+	abandoned, err := s.Jobs.AbandonExpiredForProject(r.Context(), projectID)
+	if err != nil {
+		internalError(w, "abandoning expired compile jobs", err)
+		return
+	}
+	for _, abandonedJob := range abandoned {
+		if s.Reporter == nil || abandonedJob.FinishedAt == nil {
+			continue
+		}
+		if err := s.Reporter.ReportResult(r.Context(), projectID, projects.Result{
+			JobID: abandonedJob.ID, Status: string(jobs.Failed), FinishedAt: *abandonedJob.FinishedAt,
+			Error: "Compilation was abandoned because no worker completed it in time.",
+		}); err != nil {
+			log.Printf("reporting abandoned job %s: %v", abandonedJob.ID, err)
+		}
 	}
 
 	job, created, err := s.Jobs.CreateOrGetOpen(r.Context(), projectID, userID)
@@ -127,7 +148,7 @@ func (s *Server) getPDF(w http.ResponseWriter, r *http.Request) {
 		jobNotFound(w)
 		return
 	}
-	pdf, size, err := s.Outputs.OpenPDF(r.Context(), job.ID)
+	pdf, _, err := s.Outputs.OpenPDF(r.Context(), job.ID)
 	if errors.Is(err, storage.ErrNotFound) {
 		jobNotFound(w)
 		return
@@ -139,7 +160,6 @@ func (s *Server) getPDF(w http.ResponseWriter, r *http.Request) {
 	defer pdf.Close()
 
 	w.Header().Set("Content-Type", "application/pdf")
-	w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
 	w.Header().Set("Content-Disposition", `inline; filename="output.pdf"`)
 	w.Header().Set("Cache-Control", "private, max-age=3600")
 	if _, err := io.Copy(w, pdf); err != nil {

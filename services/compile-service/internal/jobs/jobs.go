@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log"
 	"sort"
 	"time"
 
@@ -58,15 +59,6 @@ func NewStore(pool *pgxpool.Pool) *Store {
 // CreateOrGetOpen inserts a queued job, or returns the project's open job with
 // created=false so a repeated click does not queue a second build.
 func (s *Store) CreateOrGetOpen(ctx context.Context, projectID, userID string) (Job, bool, error) {
-	if _, err := s.pool.Exec(ctx, `
-		UPDATE compile_jobs
-		SET status = 'failed', error_code = 'COMPILE_ABANDONED', finished_at = now(), updated_at = now()
-		WHERE project_id = $1 AND status IN ('queued', 'running')
-		  AND COALESCE(started_at, created_at) < now() - make_interval(secs => $2)`,
-		projectID, abandonedAfter.Seconds()); err != nil {
-		return Job{}, false, err
-	}
-
 	// The open job can finish between a conflicting insert and the lookup, so try twice.
 	for attempt := 0; attempt < 2; attempt++ {
 		job, err := scan(s.pool.QueryRow(ctx, `
@@ -89,6 +81,31 @@ func (s *Store) CreateOrGetOpen(ctx context.Context, projectID, userID string) (
 		}
 	}
 	return Job{}, false, errors.New("could not create or find an open compile job")
+}
+
+// AbandonExpiredForProject ends a lost job before a new compile is accepted.
+// The caller reports each returned result directly to project-service.
+func (s *Store) AbandonExpiredForProject(ctx context.Context, projectID string) ([]Job, error) {
+	rows, err := s.pool.Query(ctx, `
+		UPDATE compile_jobs
+		SET status = 'failed', error_code = 'COMPILE_ABANDONED', finished_at = now(), updated_at = now()
+		WHERE project_id = $1 AND status IN ('queued', 'running')
+		  AND COALESCE(started_at, created_at) < now() - make_interval(secs => $2)
+		RETURNING `+columns, projectID, abandonedAfter.Seconds())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var abandoned []Job
+	for rows.Next() {
+		job, err := scan(rows)
+		if err != nil {
+			return nil, err
+		}
+		abandoned = append(abandoned, job)
+	}
+	return abandoned, rows.Err()
 }
 
 // Get returns a job of the project, or ErrNotFound.
@@ -139,6 +156,35 @@ func (s *Store) MarkFailed(ctx context.Context, jobID, errorCode string) error {
 	return err
 }
 
+// TerminalBefore returns old finished jobs for retention cleanup. A terminal
+// job can never return to queued/running, so it is safe to remove after its PDF.
+func (s *Store) TerminalBefore(ctx context.Context, before time.Time) ([]Job, error) {
+	rows, err := s.pool.Query(ctx, `SELECT `+columns+` FROM compile_jobs
+		WHERE status IN ('succeeded', 'failed', 'cancelled') AND finished_at < $1
+		ORDER BY finished_at`, before)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var terminal []Job
+	for rows.Next() {
+		job, err := scan(rows)
+		if err != nil {
+			return nil, err
+		}
+		terminal = append(terminal, job)
+	}
+	return terminal, rows.Err()
+}
+
+// DeleteTerminal removes a job only if it is still terminal and expired.
+func (s *Store) DeleteTerminal(ctx context.Context, jobID string, before time.Time) error {
+	_, err := s.pool.Exec(ctx, `DELETE FROM compile_jobs
+		WHERE id = $1 AND status IN ('succeeded', 'failed', 'cancelled') AND finished_at < $2`, jobID, before)
+	return err
+}
+
 func scan(row pgx.Row) (Job, error) {
 	var job Job
 	err := row.Scan(&job.ID, &job.ProjectID, &job.RequestedBy, &job.Status, &job.Engine,
@@ -148,7 +194,7 @@ func scan(row pgx.Row) (Job, error) {
 
 // Migrate applies embedded migrations in file-name order. An advisory lock keeps
 // the API and workers from applying them at the same time.
-func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
+func Migrate(ctx context.Context, pool *pgxpool.Pool) (err error) {
 	conn, err := pool.Acquire(ctx)
 	if err != nil {
 		return err
@@ -159,7 +205,15 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 	if _, err := conn.Exec(ctx, `SELECT pg_advisory_lock($1)`, lockKey); err != nil {
 		return err
 	}
-	defer conn.Exec(context.Background(), `SELECT pg_advisory_unlock($1)`, lockKey) //nolint:errcheck
+	defer func() {
+		if _, unlockErr := conn.Exec(context.Background(), `SELECT pg_advisory_unlock($1)`, lockKey); unlockErr != nil {
+			if err == nil {
+				err = fmt.Errorf("releasing migration advisory lock: %w", unlockErr)
+				return
+			}
+			log.Printf("releasing migration advisory lock after migration failure: %v", unlockErr)
+		}
+	}()
 
 	if _, err := conn.Exec(ctx, `CREATE TABLE IF NOT EXISTS compile_migrations (
 		version text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())`); err != nil {

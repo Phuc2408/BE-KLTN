@@ -58,11 +58,13 @@ func main() {
 		log.Fatalf("storage: %v", err)
 	}
 
+	projectClient := projects.NewClient(config.Required("PROJECT_SERVICE_URL"), config.Required("INTERNAL_API_TOKEN"))
 	server := &httpapi.Server{
-		Jobs:    jobs.NewStore(pool),
-		Queue:   jobQueue,
-		Access:  projects.NewClient(config.Required("PROJECT_SERVICE_URL"), config.Required("INTERNAL_API_TOKEN")),
-		Outputs: outputs,
+		Jobs:     jobs.NewStore(pool),
+		Queue:    jobQueue,
+		Access:   projectClient,
+		Reporter: projectClient,
+		Outputs:  outputs,
 		Tokens: httpapi.NewTokenVerifier(config.Required("JWT_ACCESS_SECRET"),
 			config.Required("JWT_ISSUER"), config.Required("JWT_AUDIENCE")),
 		Healthy: func(ctx context.Context) error {
