@@ -53,8 +53,9 @@ Two rules are kept from the previous layout because they paid for themselves:
 - Services now depend on TypeORM entity types. Swapping the ORM would touch
   service signatures. Accepted: no such change is planned, and every service
   already owns its persistence outright.
-- `libs/` must still not contain domain entities; repository rule 5 is
-  unaffected.
-- Rules 1-4 and 6-9 in `repository-structure.md` are unchanged. Only the
-  intra-service directory layout changes.
-- Go and Python service layouts in that document are unchanged.
+- There is no shared `libs/` directory in the current repository. Each current
+  service owns its domain and persistence types; shared domain entities are not
+  introduced between services.
+- The decision applies to the implemented NestJS services (`api-gateway`,
+  `identity-service`, and `project-service`). Future services choose their own
+  layout when they are added.

@@ -5,9 +5,10 @@ data; all logic is in `src/gateway.ts`.
 
 - **Routing** by path prefix: `/api/auth`, `/api/users`, `/api/admin` go to the
   identity service; `/api/projects` and `/api/invitations` to the project
-  service; `/api/ai` and `/api/research` to the AI research service. An unknown
-  prefix answers `404 ROUTE_NOT_FOUND`, a service without a URL configured
-  answers `503 DEPENDENCY_UNAVAILABLE`.
+  service. `/api/projects/{projectId}/compilations[/...]` is matched first and
+  goes to compile-service. `/api/ai` and `/api/research` are reserved for a
+  future service and currently answer `503 DEPENDENCY_UNAVAILABLE`. An unknown
+  prefix answers `404 ROUTE_NOT_FOUND`.
 - **Authentication**: every route except the contract's public ones needs a
   valid access token (`401 AUTH_ACCESS_TOKEN_INVALID`); `/api/admin` also needs
   the admin role (`403 ADMIN_REQUIRED`). Public routes ignore tokens, because

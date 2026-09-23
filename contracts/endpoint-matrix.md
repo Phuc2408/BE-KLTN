@@ -1,52 +1,41 @@
 # Frontend endpoint matrix
 
-This matrix was derived from the services and types in `FE-KLTN/src` on
-2026-09-10. `Implemented` describes the old gateway, not the target backend.
+Last updated: 2026-09-23
 
-| Area | Method and path | Current state | Target note |
+The API gateway and the four implemented services are ready for the flows below.
+The remaining work is in `FE-KLTN`: use the canonical paths and compile polling
+flow instead of the legacy project/file routes.
+
+| Area | Canonical gateway API | Backend | FE action |
 |---|---|---|---|
-| Auth | `POST /auth/register` | Implemented | Keep |
-| Auth | `POST /auth/login` | Implemented | Keep |
-| Auth | `POST /auth/refresh` | Partial/client interceptor | Rotate refresh token |
-| Auth | `POST /auth/logout` | Missing | Add session revocation |
-| Auth | `POST /auth/forgot-password` | Mock | Add generic response to prevent enumeration |
-| Auth | `POST /auth/reset-password` | Mock | Add one-use reset token |
-| User | `GET /users/profile` | Implemented | Keep |
-| User | `PATCH /users/profile` | Mock/partial | Add |
-| Project | `GET, POST /projects` | Implemented | Include owned and shared projects |
-| Project | `GET /projects/{id}` | Implemented | Keep as `GET /projects/{projectId}`; add role/main entry fields |
-| Project | `PATCH /projects/{projectId}/title` | Mock | Add |
-| Project | `POST /projects/{projectId}/clone` | Mock | Add |
-| Project | `DELETE /projects/{projectId}/project` | Mock | FE must switch to `DELETE /projects/{projectId}` |
-| Project | `PATCH /projects/{projectId}/main-entry` | Mock | Add |
-| Project | `PATCH /projects/{projectId}/status` | Mock | Add |
-| Tree | `GET /projects/{projectId}/tree` | Implemented | Keep |
-| Tree | `POST /projects/nodes` | Implemented | FE must switch to `POST /projects/{projectId}/nodes`; returns `nodeId` |
-| Tree | `PATCH /projects/rename` | Implemented | FE must switch to `PATCH /projects/{projectId}/nodes/{nodeId}` |
-| Tree | `DELETE /projects/{id}` | Implemented | FE must switch to `DELETE /projects/{projectId}/nodes/{nodeId}` |
-| File | `GET, PATCH /projects/file/{nodeId}` | Implemented | Switch to `/projects/{projectId}/files/{nodeId}`; PATCH is non-realtime fallback |
-| Asset | `POST /projects/assets` | Implemented | Switch to `POST /projects/{projectId}/assets`; multipart upload |
-| Asset | `GET /projects/assets/{nodeId}` | Implemented | Switch to `GET /projects/{projectId}/assets/{nodeId}`; streams bytes |
-| Compile | `POST /projects/compile` | Implemented | Switch to `POST /projects/{projectId}/compilations` |
-| Compile | `GET /projects/compile/{jobId}` | Missing | Add `GET /projects/{projectId}/compilations/{jobId}`; FE polls the job instead of file content |
-| Compile | PDF preview via `pdfUrl` in an iframe | Implemented | Add `GET /projects/{projectId}/compilations/{jobId}/pdf`; FE fetches it with the access token and shows an object URL |
-| Sharing | project members/invitations routes | Mock | Add owner/editor/viewer authorization |
-| Invitation | `/invitations/{token}` actions | Mock | Public lookup; authenticated accept/decline |
-| Realtime | collaboration token and flush | Mock | Add; see `asyncapi.yaml` |
-| AI | `POST /ai/detect` | Mock | Add async timeout/rate limits |
-| Research | five `/research/*` operations | Local mock only | Add stable HTTP boundary; guideline check must upload the actual guideline file, not only browser metadata |
-| Admin | stats/users/status/reset/sessions/audit | Mock | Add admin-only policy and audit trail |
+| Auth | `/auth/register`, `/auth/login`, `/auth/refresh`, `/auth/logout` | Implemented | Use access token for protected calls; retain refresh flow. |
+| Password | `/auth/forgot-password`, `/auth/reset-password` | Implemented | Development responses may contain `resetUrl`; production email is future scope. |
+| Profile | `GET, PATCH /users/profile` | Implemented | Replace any local-only profile mutation. |
+| Admin | `/admin/stats`, `/admin/users`, status/reset/revoke/audit routes | Implemented | Restrict UI to administrators. |
+| Projects | `GET, POST /projects`, `GET, DELETE /projects/{projectId}` | Implemented | Use canonical project ID path. |
+| Project actions | `PATCH .../title`, `POST .../clone`, `PATCH .../main-entry`, `PATCH .../status` | Implemented | Replace mock/local actions. |
+| Tree | `GET .../tree`, `POST .../nodes`, `PATCH, DELETE .../nodes/{nodeId}` | Implemented | Do not use the old ambiguous `/projects/nodes` or `/projects/rename` routes. |
+| Files | `GET, PATCH /projects/{projectId}/files/{nodeId}` | Implemented | PATCH is the non-realtime save path. |
+| Assets | `POST /projects/{projectId}/assets`, `GET .../assets/{nodeId}` | Implemented | Replace `/projects/assets`; upload multipart `file`, then fetch with access token. |
+| Compile | `POST /projects/{projectId}/compilations` | Implemented | Store returned `jobId`; do not derive PDF state from a file response. |
+| Compile status | `GET /projects/{projectId}/compilations/{jobId}` | Implemented | Poll until `succeeded` or `failed`. |
+| Compile PDF | `GET /projects/{projectId}/compilations/{jobId}/pdf` | Implemented | Fetch with `Authorization`, create a blob/object URL, then set the iframe source to that URL. |
+| Sharing | `/projects/{projectId}/members` and `/invitations` routes | Implemented | Use owner/editor/viewer permissions from API errors and responses. |
+| Invitation | `GET /invitations/{token}`, then `POST .../accept` or `.../decline` | Implemented | Keep lookup public; accept/decline requires sign-in. |
+| Realtime | collaboration token and flush | Not implemented | Keep mocked/disabled until collaboration-service exists. |
+| AI and research | `/ai/*`, `/research/*` | Not implemented | Gateway currently returns `503 DEPENDENCY_UNAVAILABLE`. |
 
-## Required frontend route migration
+## Required compile migration
 
-The old gateway mixed project and node resources under the same path segment.
-The target contract intentionally does not preserve those ambiguous routes:
+```text
+POST /projects/{projectId}/compilations
+  → 202 { jobId }
+GET  /projects/{projectId}/compilations/{jobId}
+  → queued | running | succeeded | failed
+GET  /projects/{projectId}/compilations/{jobId}/pdf
+  → authenticated PDF bytes after succeeded
+```
 
-- Project deletion: `DELETE /projects/{projectId}`.
-- Node mutation: `/projects/{projectId}/nodes/{nodeId}`.
-- File content: `/projects/{projectId}/files/{nodeId}`.
-- Assets: `/projects/{projectId}/assets[/nodeId]`.
-- Compilation: `/projects/{projectId}/compilations[/jobId]`.
-
-Update the FE service adapter when connecting it to the rebuilt backend. UI
-components and domain types do not need to change.
+`pdfUrl` is a relative authenticated API path. Browsers do not attach a bearer
+header to an iframe navigation, so the FE must fetch the PDF itself and use a
+temporary object URL. Revoke that URL when the preview changes or unmounts.

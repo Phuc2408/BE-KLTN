@@ -6,14 +6,19 @@ DTOs between repositories.
 
 ## Files
 
-- `openapi.yaml`: public HTTP API consumed by the web application.
-- `asyncapi.yaml`: realtime collaboration WebSocket contract (Yjs/Hocuspocus).
-- `endpoint-matrix.md`: mapping from the current frontend calls to the target API.
+- `openapi.yaml`: public HTTP API consumed by the web application. It contains
+  both the implemented four-service API and reserved future-scope operations.
+- `asyncapi.yaml`: reserved realtime collaboration WebSocket contract; no
+  collaboration service is implemented yet.
+- `internal/project-service.yaml`: private compile-to-project service API.
+- `endpoint-matrix.md`: mapping from the current frontend calls to the
+  implemented API and its remaining migration work.
 - `authorization.md`: role/capability matrix and security invariants.
 - `error-codes.md`: stable machine-readable error meanings used by the FE.
 
-The HTTP server base URL remains `http://localhost:3000/api` so the current
-frontend can migrate without changing its environment variables.
+The HTTP server base URL is `http://localhost:3000/api`; the frontend calls only
+this gateway, never an internal service or MinIO directly. AI/research paths are
+declared for future scope and currently return `503 DEPENDENCY_UNAVAILABLE`.
 
 ## Compatibility rules
 

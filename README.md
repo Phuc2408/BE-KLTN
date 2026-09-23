@@ -1,6 +1,7 @@
 # BE-KLTN
 
-Polyglot microservice backend for the KLTN LaTeX Studio.
+Backend for the KLTN LaTeX Studio. Four application services currently run in
+Docker Compose: API gateway, identity, project, and compile.
 
 ## Architecture sources of truth
 
@@ -9,24 +10,26 @@ Polyglot microservice backend for the KLTN LaTeX Studio.
 - [Authorization rules](contracts/authorization.md)
 - [Frontend endpoint migration](contracts/endpoint-matrix.md)
 
-New services must follow the repository structure document and communicate
-through versioned contracts. A service must not read another service's database.
+The public `openapi.yaml` also reserves collaboration, AI, research, and email
+delivery operations for later phases. Those services are not in this repository
+yet; the gateway returns `503 DEPENDENCY_UNAVAILABLE` for AI/research paths.
+Services communicate through contracts and never read another service's database.
 
 ## Local infrastructure
 
 See [deploy/local/README.md](deploy/local/README.md) to run PostgreSQL, MongoDB,
 Redis, MinIO, and Mailpit with Docker Compose.
 
-The first application service is available under
-[`services/identity-service`](services/identity-service). It implements the
-contracted authentication, refresh-session, password-reset, and profile flows
-with NestJS and PostgreSQL.
+[`services/identity-service`](services/identity-service) implements
+authentication, refresh sessions, password reset, profiles, admin controls, and
+audit log with NestJS and PostgreSQL.
 
 [`services/project-service`](services/project-service) owns projects, their
-file tree, and membership in PostgreSQL.
+file tree, MinIO-backed assets, sharing, and invitations.
 
 [`services/compile-service`](services/compile-service) is a Go API and worker
-that compiles projects to PDF with TeX Live.
+that compiles projects to PDF with TeX Live. Its worker also removes terminal
+compile jobs and PDFs after the configured retention period.
 
 The frontend talks only to [`services/api-gateway`](services/api-gateway) at
 `http://localhost:3000/api`. The gateway authenticates requests, applies rate
