@@ -165,6 +165,8 @@ services:
       WORK_DIR: /work
       COMPILE_TIMEOUT_SECONDS: 120
       WORKER_CONCURRENCY: 2
+      COMPILE_RETENTION_DAYS: 30
+      CLEANUP_TIMEZONE: Asia/Bangkok
     # Per-project build caches survive restarts; memory and process limits
     # contain a runaway document.
     volumes:

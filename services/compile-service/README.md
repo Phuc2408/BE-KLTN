@@ -48,6 +48,14 @@ starts, so two workers never compile into the same build directory. Recording th
 outcome uses its own 30-second budget, so a job that ran out of time is still
 written as failed instead of looking like it is still running.
 
+## Retention
+
+`compile-worker` runs a small daily cleanup at 03:00 in `CLEANUP_TIMEZONE`
+(`Asia/Bangkok` by default). It retains terminal jobs for
+`COMPILE_RETENTION_DAYS` (30 by default), deletes each MinIO PDF first, then
+deletes its `compile_jobs` row. A storage error leaves the row in place for the
+next daily run.
+
 ## Layout
 
 ```text
@@ -83,5 +91,5 @@ go test ./...
 go run golang.org/x/vuln/cmd/govulncheck@latest ./...
 ```
 
-Unit tests cover the handlers, the job flow with fakes, engine detection, path
-safety, and log parsing. They do not need PostgreSQL, Redis, or TeX Live.
+Unit tests cover handlers, job flow, retention cleanup, engine detection, path
+safety, and log parsing. They do not need PostgreSQL, Redis, MinIO, or TeX Live.

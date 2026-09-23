@@ -44,6 +44,12 @@ func (o *Outputs) PutPDF(ctx context.Context, jobID, path string) error {
 	return err
 }
 
+// DeletePDF removes a compile output. S3 deletion is idempotent, so it is also
+// safe for failed jobs that never produced a PDF.
+func (o *Outputs) DeletePDF(ctx context.Context, jobID string) error {
+	return o.client.RemoveObject(ctx, o.bucket, pdfKey(jobID), minio.RemoveObjectOptions{})
+}
+
 // OpenPDF returns the PDF and its size, or ErrNotFound.
 func (o *Outputs) OpenPDF(ctx context.Context, jobID string) (io.ReadCloser, int64, error) {
 	object, err := o.client.GetObject(ctx, o.bucket, pdfKey(jobID), minio.GetObjectOptions{})

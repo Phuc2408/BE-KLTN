@@ -69,9 +69,12 @@ read files and run shell commands, so untrusted documents must be contained.
 
    `pdflatex` is the default. A `% !TEX program = xelatex` (or `lualatex`) line
    in the first lines of the main file selects another engine.
-5. The worker uploads `output.pdf` and `output.log` to the `compile-outputs`
-   bucket under the job id, marks the job `succeeded` or `failed`, acknowledges
-   the stream entry, and reports the result to project-service.
+5. The worker uploads `output.pdf` to the `compile-outputs` bucket under the
+   job id, stores the log tail in `compile_db`, marks the job `succeeded` or
+   `failed`, acknowledges the stream entry, and reports the result to
+   project-service. When a later compile request finds an open job older than
+   15 minutes, it marks that job `failed` with `COMPILE_ABANDONED` and reports
+   it once before accepting the new job.
 6. The editor polls `GET .../compilations/{jobId}` until the job finishes.
 
 PostgreSQL is the source of truth for job state; Redis only delivers job ids.
@@ -80,6 +83,11 @@ surrounding calls) expires, and the queue offers an unacknowledged entry to
 another worker only a minute later, so a slow worker is never still compiling
 when a second one starts on the same build directory. A job already finished in
 the database is acknowledged without running again.
+
+The worker also runs a small daily retention cleanup at 03:00 in
+`CLEANUP_TIMEZONE` (default `Asia/Bangkok`). It deletes PDFs and then terminal
+job rows older than `COMPILE_RETENTION_DAYS` (default 30); a PDF deletion error
+keeps its row for the next run.
 
 ### Sandbox
 
@@ -133,5 +141,5 @@ logs.
 - Containing LaTeX inside the worker container is weaker than a per-job
   container or a microVM. It is accepted for v1; a stronger boundary can replace
   `internal/latex` later without changing the flow.
-- `sourceRevision` from `CompileRequest` is ignored until collaboration-service
-  exists; a compile uses the files as stored when the worker starts.
+- The optional `sourceRevision` contract field is not used while collaboration
+  is future scope; a compile uses the files as stored when the worker starts.

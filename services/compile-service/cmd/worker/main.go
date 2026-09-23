@@ -53,8 +53,9 @@ func main() {
 		log.Fatalf("storage: %v", err)
 	}
 
+	jobStore := jobs.NewStore(pool)
 	w := &worker{
-		jobs:     jobs.NewStore(pool),
+		jobs:     jobStore,
 		queue:    jobQueue,
 		projects: projects.NewClient(config.Required("PROJECT_SERVICE_URL"), config.Required("INTERNAL_API_TOKEN")),
 		outputs:  outputs,
@@ -64,6 +65,17 @@ func main() {
 
 	// A compile is CPU-bound in the TeX process, so run at most one per core.
 	concurrency := config.Int("WORKER_CONCURRENCY", runtime.NumCPU())
+	retentionDays := config.Int("COMPILE_RETENTION_DAYS", 30)
+	cleanupTimezone := os.Getenv("CLEANUP_TIMEZONE")
+	if cleanupTimezone == "" {
+		cleanupTimezone = "Asia/Bangkok"
+	}
+	cleanupLocation, err := time.LoadLocation(cleanupTimezone)
+	if err != nil {
+		log.Fatalf("CLEANUP_TIMEZONE: %v", err)
+	}
+	go runCleanupDaily(ctx, jobStore, outputs, retentionDays, cleanupLocation)
+
 	hostname, _ := os.Hostname()
 	var wg sync.WaitGroup
 	for i := range concurrency {
@@ -73,7 +85,8 @@ func main() {
 			w.loop(ctx, fmt.Sprintf("%s-%d", hostname, i))
 		}()
 	}
-	log.Printf("compile worker running %d slots", concurrency)
+	log.Printf("compile worker running %d slots; retention %d days at %02d:00 %s",
+		concurrency, retentionDays, cleanupHour, cleanupLocation)
 	wg.Wait()
 }
 
