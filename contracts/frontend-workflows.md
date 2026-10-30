@@ -1,0 +1,231 @@
+# Frontend workflow additions
+
+Last updated: 2026-10-30
+
+Checked against current FE service methods, types, UI and mock stores. Existing
+HTTP schemas remain in `openapi.yaml`. Conference operations and `academicRole`
+below are pending extensions, not implemented backend capabilities. Paths are
+relative to `/api`; body shapes are after Axios unwraps the HTTP response once.
+
+## Source files
+
+- `FE-KLTN/src/lib/mock/adapter.ts`: mock/pending-endpoint routing.
+- `FE-KLTN/src/types/base.type.ts`, `src/lib/permissions.ts`: profile/permissions.
+- `FE-KLTN/src/features/projects/services/project-import.service.ts`: ZIP import.
+- `FE-KLTN/src/features/conferences/services/conference.service.ts`: HTTP calls.
+- `FE-KLTN/src/features/conferences/types/conference.type.ts`: complete DTOs.
+- `FE-KLTN/src/lib/mock/conference-store.ts`: workflow/state checks.
+- `FE-KLTN/src/features/research/components/ResearchAssistantPanel.tsx`: active modules.
+
+## Profile and academic roles
+
+`GET /users/profile` keeps `{ success, message, data }`. FE profile:
+
+```ts
+interface User {
+  id: string;
+  first_name: string;
+  last_name: string;
+  email: string;
+  role: 'user' | 'admin';
+  academicRole?: 'student' | 'advisor';
+}
+```
+
+Conference creation requires `role === 'admin'` or `academicRole === 'advisor'`.
+Missing academic roles have student permissions. Name updates still use
+`PATCH /users/profile` with `firstName`/`lastName`; the FE has no self-service
+academic-role assignment. The backend must own that assignment.
+
+| Demo account | Password | Mock role |
+|---|---|---|
+| `thay@uit.edu.vn` | `123` | `user`, academic `advisor` |
+| `sv1@gm.uit.edu.vn` | `123` | `user`, academic `student` |
+| `sv2@gm.uit.edu.vn` | `123` | `user`, academic `student` |
+| `admin@ftisu.vn` | `123` | `admin` |
+
+These are browser fixtures, not production accounts/rules. Mock login accepts
+any non-empty password. Other ordinary mock accounts default to students,
+regardless of email domain; existing sessions rehydrate their academic role.
+
+## Project creation and ZIP import
+
+The desktop/mobile **Tạo dự án** menu offers **Dự án trống** and **Nhập từ tệp ZIP**.
+The central empty-state create button is removed. Blank creation sends
+`POST /projects` with `{ name: "Tài liệu chưa đặt tên" }` and opens its editor.
+
+ZIP import orchestrates existing endpoints; it does not call a new import route:
+
+1. Validate/extract before any project mutation; derive its title from ZIP filename.
+2. `POST /projects`, read detail/tree, remove generated starter children of the root.
+3. Recreate folders/text files with `POST /projects/{projectId}/nodes`.
+4. Save text using `PATCH /projects/{projectId}/files/{nodeId}` with `{ content }`.
+   Upload binary files through multipart assets with `file` and `parentId`.
+5. `PATCH /projects/{projectId}/main-entry` with `{ nodeId }`.
+6. In mock mode confirm localStorage persistence, then open `/editor/{projectId}`.
+
+Limits: 20 MiB compressed, 50 MiB declared extracted data, 500 accepted files;
+at least one `.tex` required. The importer skips macOS metadata, rejects
+absolute/traversal/duplicate/conflicting paths and removes one common outer
+folder. Empty directories are not imported. Main selection prefers `.tex`
+documents containing `\documentclass`, then root/nested `main.tex`, then the
+first candidate. Text includes LaTeX/BibTeX/style/config files and SVG/EPS;
+other files are uploaded as binary assets with bytes preserved.
+
+Post-creation errors trigger `DELETE /projects/{projectId}`. If cleanup also
+fails, the UI reports an incomplete project remains in the dashboard. Backend
+per-file limits/quotas and authorization still apply. This multi-request import
+is not an atomic backend transaction.
+
+## Conference review workflow
+
+All 22 operations below are mock-backed, even with the real gateway selected.
+They do not yet exist in `openapi.yaml`. FE DTO definitions are in
+`src/features/conferences/types/conference.type.ts`.
+
+### Conference operations
+
+| Method | Path | Request | Success body |
+|---|---|---|---|
+| GET | `/conferences` | — | `{ conferences: ConferenceSummary[] }` |
+| POST | `/conferences` | `ConferenceSettingsInput` plus `memberEmails: string[]` | `Conference` (201) |
+| GET | `/conferences/{conferenceId}` | — | `{ conference, papers, currentUserRole }` |
+| PATCH | `/conferences/{conferenceId}` | `ConferenceSettingsInput` | `Conference` |
+| DELETE | `/conferences/{conferenceId}` | — | `{}` |
+| PUT | `/conferences/{conferenceId}/members` | `{ emails: string[] }` | `Conference` |
+| POST | `/conferences/{conferenceId}/invite-code` | — | `Conference` with new code |
+| GET | `/conferences/invites/{code}` | — | `ConferenceInvite` |
+| POST | `/conferences/invites/{code}/join` | — | `{ conferenceId }` |
+| POST | `/conferences/{conferenceId}/papers` | `{ projectId, title, groupName, memberEmails }` | `Paper` (201) |
+
+`ConferenceSettingsInput`:
+
+```ts
+{
+  name: string;
+  description: string;
+  website: string;
+  deadline: string | null; // calendar date YYYY-MM-DD, not a timestamp
+  maxPages: number | null;
+  templateId: string;
+  templateName: string;
+  templateContent: string;
+}
+```
+
+`Conference` adds `id`, nullable `inviteCode`, `advisor: ConferencePerson`,
+`memberEmails: string[]` and `createdAt`. `ConferencePerson` is `{ id, name, email }`.
+`ConferenceSummary` adds `paperCount`, `pendingCount`, `approvedCount` and
+`currentUserRole: 'advisor' | 'student'`.
+
+Creator becomes conference advisor; advisor access requires both matching
+creator ID and current account eligibility to create conferences. Other invited
+members have conference role `student`. Students receive `inviteCode: null`.
+Only the conference advisor manages settings/members/codes or deletes it.
+Regeneration invalidates the previous code. `PUT .../members` replaces the list;
+emails are trimmed, lowercased and deduplicated.
+
+`ConferenceInvite` is `{ conferenceId, name, advisorName, deadline, alreadyMember }`.
+The current conference join page requires sign-in before lookup/join. This code
+is independent of project-sharing invitation tokens.
+
+Creating a project from `templateContent` uses normal project creation and
+replaces/creates `main.tex`. It adds no new template endpoint and does not itself
+grant project membership to the conference advisor.
+
+### Paper, version and comment operations
+
+| Method | Path | Request | Success body |
+|---|---|---|---|
+| GET | `/papers/by-project/{projectId}` | — | `{ conference, paper, currentUserRole }`, all nullable |
+| GET | `/papers/{paperId}` | — | `{ conference, paper, currentUserRole }` |
+| POST | `/papers/{paperId}/versions` | Multipart `pdf: File`, `note`, optional `pageCount` | Updated `Paper` (201) |
+| GET | `/papers/{paperId}/versions/{versionId}/pdf` | — | PDF bytes/Blob |
+| POST | `/papers/{paperId}/comments` | Multipart fields below, repeated `images` | `PaperComment` (201) |
+| GET | `/papers/{paperId}/attachments/{attachmentId}` | — | Image bytes/Blob |
+| PATCH | `/papers/{paperId}/comments/{commentId}` | `{ resolved: boolean }` | Updated `PaperComment` |
+| DELETE | `/papers/{paperId}/comments/{commentId}` | — | `{}` |
+| POST | `/papers/{paperId}/review` | `{ decision: 'changes_requested' \| 'approved', note }` | Updated `Paper` |
+| POST | `/papers/{paperId}/complete` | — | Updated `Paper` |
+
+`Paper` includes `id`, `conferenceId`, `projectId`, `title`, `groupName`,
+`memberEmails`, `status`, `versions`, `comments`, `history`, nullable
+`approvedVersionId`, `createdAt`, `updatedAt`. Current mock allows one paper per project.
+
+`PaperVersion` includes `id`, increasing `number`, `fileName`, `size`, nullable
+`pageCount`, `note`, `submittedAt`, `submittedBy: ConferencePerson`. PDF bytes
+are fetched separately and are not embedded in the paper JSON.
+
+Comment fields: `versionId`, `page`, `x`, `y`, `text`, repeated multipart
+`images` (not a JSON image array). FormData scalar fields are strings.
+`page` is 1-based; `x`, `y` are fractions in `[0, 1]`. Non-empty text or an
+image is required; at most 4 images, 5 MiB each, image MIME types only.
+
+`PaperComment` adds `id`, `attachments`, `author`, `authorRole`, `createdAt`,
+`resolved` to the version/pin/text fields. Attachments are `{ id, name, mimeType, size }`.
+Visible participants can comment/resolve; only the author deletes a comment.
+Deletion also removes its attachment bytes in the mock.
+
+### States and access
+
+```text
+draft → submitted → changes_requested → submitted → approved → completed
+```
+
+- Student-group submission appends a version. The mock permits resubmission
+  from any non-completed state, including `submitted`/`approved`, and clears approval.
+- Decisions require a submitted version. Only the conference advisor approves,
+  requests changes or completes a paper. Completion requires approval and is
+  idempotent; it is a separate POST after final download, not a side effect of GET.
+- Students see their group's papers; the advisor sees conference papers.
+  Admin role does not grant access to other advisors' conferences.
+- The mock rejects late/over-limit versions. `deadline: null` and `maxPages: null`
+  remove the respective constraints. Deadline ends at browser-local 23:59:59;
+  production must define the conference timezone explicitly.
+- Group emails are filtered against conference membership. The backend must
+  additionally verify project access when creating/attaching a paper.
+- History: `{ id, type, at, by, note, versionNumber }`; types are `created`,
+  `submitted`, `changes_requested`, `approved`, `completed`.
+
+### Notifications
+
+| Method | Path | Request | Success body |
+|---|---|---|---|
+| GET | `/notifications` | — | `{ notifications: AppNotification[] }` |
+| POST | `/notifications/read` | `{ ids?: string[] }`; omit IDs to mark all | `{}` |
+
+`AppNotification` is `{ id, title, body, href, createdAt, read }`. Mock keeps up
+to 50 per recipient, covering invitations/joining, submissions, decisions and
+completion. Bell polls every 30 seconds and on window focus. These are in-app
+notifications; the mock does not send email.
+
+### Backend work still required
+
+- Durable metadata and scoped PDF/image object storage. Mock uses localStorage
+  metadata and IndexedDB `fileVault` bytes, without cross-storage transactions.
+- Enforce conference, group and project permissions on every lookup/download.
+  Mock by-project lookup checks conference membership but lacks the full
+  paper-group filter; do not copy that as the backend authorization rule.
+- Validate PDF type, size, page count and content server-side. Mock trusts
+  optional client `pageCount`, so its page limit can be bypassed by omission.
+- Add these operations/DTOs and `academicRole` to OpenAPI before generation.
+  Return stable backend errors instead of relying on localized mock messages.
+
+## Active Research Assistant scope
+
+Navigation: **Tổng quan · Review · AI · Guideline · Reference**. **Đạo văn**,
+**Báo cáo**, **Hình** are removed from navigation, overview and run-all. Old
+components/mock definitions/reserved OpenAPI operations remain disconnected.
+
+| Module | Current FE execution | Remaining backend integration |
+|---|---|---|
+| Overview | Aggregates 4 checks; runs Review/AI/Reference and optionally selected Guideline, then returns to Overview | No new overview/report endpoint |
+| Review | Direct `mockResearchService.review(source)` for grammar, academic style, structure | Reserved `POST /research/review` |
+| AI | `POST /ai/detect` intercepted by the pending-endpoint mock | Implement service and remove interception |
+| Guideline | Direct mock with source and selected PDF/preset `{ name, size, type }`; metadata only | Real multipart upload/content extraction via reserved `POST /research/guideline` |
+| Reference | Direct `mockResearchService.references(source)` using citations/bibitems in the open file | Reserved `POST /research/references`, real metadata/DOI checks |
+
+Analysis reads the open file, not the whole project. AI also supports selection
+scanning: `{ text, projectId?, nodeId? }` → `{ success, message, data: AiDetectionResult }`.
+Scores remain simulated even when other FE requests reach the real gateway.
+Current active Research Assistant issues no plagiarism/report/figure request.

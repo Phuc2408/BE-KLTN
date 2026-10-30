@@ -1,37 +1,45 @@
 # Frontend endpoint matrix
 
-Last updated: 2026-09-23
+Last updated: 2026-10-30
 
-The API gateway and the four implemented services are ready for the flows below.
-The remaining work is in `FE-KLTN`: use the canonical paths and compile polling
-flow instead of the legacy project/file routes.
+Checked against current `FE-KLTN` service calls, hooks, transport routing and UI.
+Backend status describes checked-in contracts/service routing, not a live
+deployment test. Paths are relative to the gateway base URL (`/api` locally).
+The canonical project/file/compile migration is complete in the FE.
 
-| Area | Canonical gateway API | Backend | FE action |
+| Area | Canonical gateway API | Backend | Current FE behavior |
 |---|---|---|---|
-| Auth | `/auth/register`, `/auth/login`, `/auth/refresh`, `/auth/logout` | Implemented | Use access token for protected calls; retain refresh flow. |
-| Password | `/auth/forgot-password`, `/auth/reset-password` | Implemented | Development responses may contain `resetUrl`; production email is future scope. |
-| Profile | `GET, PATCH /users/profile` | Implemented | Replace any local-only profile mutation. |
-| Admin | `/admin/stats`, `/admin/users`, status/reset/revoke/audit routes | Implemented | Restrict UI to administrators. |
-| Projects | `GET, POST /projects`, `GET, DELETE /projects/{projectId}` | Implemented | Use canonical project ID path. |
-| Project actions | `PATCH .../title`, `POST .../clone`, `PATCH .../main-entry`, `PATCH .../status` | Implemented | Replace mock/local actions. |
-| Tree | `GET .../tree`, `POST .../nodes`, `PATCH, DELETE .../nodes/{nodeId}` | Implemented | Do not use the old ambiguous `/projects/nodes` or `/projects/rename` routes. |
-| Files | `GET, PATCH /projects/{projectId}/files/{nodeId}` | Implemented | PATCH is the non-realtime save path. |
-| Assets | `POST /projects/{projectId}/assets`, `GET .../assets/{nodeId}` | Implemented | Replace `/projects/assets`; upload multipart `file`, then fetch with access token. |
-| Compile | `POST /projects/{projectId}/compilations` | Implemented | Store returned `jobId`; do not derive PDF state from a file response. |
-| Compile status | `GET /projects/{projectId}/compilations/{jobId}` | Implemented | Poll until `succeeded` or `failed`. |
-| Compile PDF | `GET /projects/{projectId}/compilations/{jobId}/pdf` | Implemented | Fetch with `Authorization`, create a blob/object URL, then set the iframe source to that URL. |
-| Sharing | `/projects/{projectId}/members` and `/invitations` routes | Implemented | Use owner/editor/viewer permissions from API errors and responses. |
-| Invitation | `GET /invitations/{token}`, then `POST .../accept` or `.../decline` | Implemented | Keep lookup public; accept/decline requires sign-in. |
-| Realtime | collaboration token and flush | Not implemented | Keep mocked/disabled until collaboration-service exists. |
-| AI and research | `/ai/*`, `/research/*` | Not implemented | Gateway currently returns `503 DEPENDENCY_UNAVAILABLE`. |
+| Auth | `/auth/register`, `/auth/login`, `/auth/refresh`, `/auth/logout` | Implemented | Canonical calls, Bearer tokens, shared refresh/retry, safe internal `next` redirect. |
+| Password | `/auth/forgot-password`, `/auth/reset-password` | Implemented | Connected forms; development response may contain `resetUrl`. |
+| Profile | `GET, PATCH /users/profile` | Implemented; academic role extension pending | Loads profile and updates name fields. Conference creation additionally checks `academicRole`. |
+| Admin | `/admin/stats`, `/admin/users`, status/reset/revoke/audit routes | Implemented | Uses `clientApi` `/admin/*`; admin guard, ban/unban, reset, session revocation, audit display. |
+| Projects | `GET, POST /projects`, `GET, DELETE /projects/{projectId}` | Implemented | Canonical IDs; list sends `view=all/shared/archived/trashed` plus optional trimmed `search`. |
+| Project actions | `PATCH .../title`, `POST .../clone`, `PATCH .../main-entry`, `PATCH .../status` | Implemented | Rename, clone, main-entry selection, archive, trash and restore are connected. |
+| Blank project | `POST /projects` | Implemented | **Tạo dự án → Dự án trống** creates a starter project and opens its editor. |
+| ZIP import | Existing project/tree/node/file/asset/main-entry APIs | No dedicated import endpoint needed | Extracts locally, preserves folders/assets, selects main entry, cleans up incomplete projects. See [workflow details](frontend-workflows.md#project-creation-and-zip-import). |
+| Tree | `GET .../tree`, `POST .../nodes`, `PATCH, DELETE .../nodes/{nodeId}` | Implemented | Uses canonical project-scoped routes. |
+| Files | `GET, PATCH /projects/{projectId}/files/{nodeId}` | Implemented | REST saves send `{ content, baseRevision? }` when realtime is not configured. |
+| Assets | `POST /projects/{projectId}/assets`, `GET .../assets/{nodeId}` | Implemented | Multipart `file`, optional `parentId`; real preview fetches authenticated bytes and creates an object URL. |
+| Compile | `POST /projects/{projectId}/compilations` | Implemented | Stores `jobId` and starts polling. |
+| Compile status | `GET /projects/{projectId}/compilations/{jobId}` | Implemented | Polls every 750 ms, up to 60 attempts; handles success/failure/cancellation. Mock synthesizes status locally. |
+| Compile PDF | `GET /projects/{projectId}/compilations/{jobId}/pdf` or returned `pdfUrl` | Implemented | Authenticated fetch, object URL preview, URL cleanup on replacement/unmount. |
+| Sharing | `/projects/{projectId}/members` and `/invitations` routes | Implemented | Connected membership/invitation actions and owner/editor/viewer controls. |
+| Invitation | `GET /invitations/{token}`, then `POST .../accept` or `.../decline` | Implemented | Public lookup; signed-in accept/decline. Separate from conference codes. |
+| Realtime | Collaboration token and flush | Not implemented | Optional Yjs/Hocuspocus flow requires `NEXT_PUBLIC_COLLAB_URL`; leave unset for REST saves. Current mock has no token/flush handlers. |
+| AI detection | `POST /ai/detect` | Reserved; not implemented | HTTP call is intercepted by the pending-endpoint mock even outside full mock mode. |
+| Review, Guideline, Reference | Reserved `/research/review`, `/research/guideline`, `/research/references` | Not implemented | Calls local `mockResearchService` directly, not HTTP; Guideline reads PDF metadata only. |
+| Removed research modules | Reserved `/research/plagiarism`, `/research/figures`; no report request | No active FE integration | **Đạo văn**, **Báo cáo**, **Hình** removed from navigation, overview and run-all; old components/reserved schemas may remain. |
+| Conferences | `/conferences` and settings/member/invite-code routes | No gateway ownership/OpenAPI operations yet | FE screens/services implemented; intercepted by mock in both modes. See [conference contract](frontend-workflows.md#conference-review-workflow). |
+| Paper review | `/conferences/{conferenceId}/papers`, `/papers/*` | No gateway ownership/OpenAPI operations yet | Mock-backed project attachment, PDF versions, pinned comments/images, decisions and completion. |
+| Notifications | `GET /notifications`, `POST /notifications/read` | No gateway ownership/OpenAPI operations yet | Mock-backed bell polls every 30 seconds and on focus; recipient-specific read state. |
 
-## Required compile migration
+## Compile flow already used by the FE
 
 ```text
 POST /projects/{projectId}/compilations
-  → 202 { jobId }
+  → 202 { jobId, status }
 GET  /projects/{projectId}/compilations/{jobId}
-  → queued | running | succeeded | failed
+  → queued | running | succeeded | failed | cancelled
 GET  /projects/{projectId}/compilations/{jobId}/pdf
   → authenticated PDF bytes after succeeded
 ```
@@ -39,3 +47,20 @@ GET  /projects/{projectId}/compilations/{jobId}/pdf
 `pdfUrl` is a relative authenticated API path. Browsers do not attach a bearer
 header to an iframe navigation, so the FE must fetch the PDF itself and use a
 temporary object URL. Revoke that URL when the preview changes or unmounts.
+
+## Transport and remaining integration work
+
+- With `NEXT_PUBLIC_USE_MOCK=true`, all `clientApi` requests use the mock.
+  Otherwise only `POST /ai/detect` and all `/conferences`, `/papers` and
+  `/notifications` calls are intercepted; the rest use the gateway.
+- Review, Guideline and Reference call local mock functions independently of
+  transport mode. Their retained UI must still be connected to research HTTP APIs.
+- Axios unwraps `response.data` once. Profile/AI retain `{ success, message, data }`;
+  project/conference/paper/notification operations return their typed bodies directly.
+- [frontend-workflows.md](frontend-workflows.md) records the new FE DTOs,
+  academic roles and workflow rules. Add these pending operations/schemas to
+  OpenAPI before backend/client generation; they are not deployed API claims.
+- Replace pending-endpoint interception only when each backend is ready.
+  Implement collaboration-service before configuring the realtime URL.
+- Normalize conference mock errors to `ErrorResponse` during backend integration;
+  see [error-codes.md](error-codes.md#frontend-mock-compatibility).

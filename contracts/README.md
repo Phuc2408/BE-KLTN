@@ -4,6 +4,11 @@ This directory is the source of truth shared by the frontend, API gateway, and
 backend services. Implementations must follow the contracts instead of copying
 DTOs between repositories.
 
+FE implementation review: 2026-10-30. The FE has completed the canonical
+project/file/compile API migration and added ZIP import, conference PDF review,
+academic-role checks and notifications. A working FE mock does not imply a
+backend operation is implemented.
+
 ## Files
 
 - `openapi.yaml`: public HTTP API consumed by the web application. It contains
@@ -11,8 +16,11 @@ DTOs between repositories.
 - `asyncapi.yaml`: reserved realtime collaboration WebSocket contract; no
   collaboration service is implemented yet.
 - `internal/project-service.yaml`: private compile-to-project service API.
-- `endpoint-matrix.md`: mapping from the current frontend calls to the
-  implemented API and its remaining migration work.
+- `endpoint-matrix.md`: current FE calls, transport behavior, backend status
+  and remaining integration work.
+- `frontend-workflows.md`: FE workflow additions, including ZIP import,
+  academic roles, conference/paper/notification DTOs and active research scope.
+  Conference operations and `academicRole` are pending OpenAPI extensions.
 - `authorization.md`: role/capability matrix and security invariants.
 - `error-codes.md`: stable machine-readable error meanings used by the FE.
 
@@ -20,9 +28,18 @@ The HTTP server base URL is `http://localhost:3000/api`; the frontend calls only
 this gateway, never an internal service or MinIO directly. AI/research paths are
 declared for future scope and currently return `503 DEPENDENCY_UNAVAILABLE`.
 
+In the current FE, `POST /ai/detect` and `/conferences`, `/papers`,
+`/notifications` are intercepted by a browser mock even outside full mock mode.
+Review, Guideline and Reference call local mock functions directly. Conference
+paths are not yet owned by the gateway or defined in OpenAPI. The active
+Research Assistant excludes plagiarism, report and figure generation, although
+their older components/reserved schemas remain in the repositories.
+
 ## Compatibility rules
 
-1. Dates are ISO-8601 UTC strings.
+1. Timestamps are ISO-8601 UTC strings. The pending conference `deadline` field
+   is a nullable calendar date (`YYYY-MM-DD`); its production timezone still
+   needs to be defined explicitly.
 2. IDs are opaque strings. Clients must not assume UUID or Mongo ObjectId.
 3. Access tokens are short-lived Bearer JWTs. Refresh tokens rotate on every
    refresh and must be revoked on logout, password reset, account ban, or an
