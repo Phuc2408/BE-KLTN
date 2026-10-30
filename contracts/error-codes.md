@@ -40,3 +40,27 @@ should branch on `code`, not localized `message` text.
 `details` may contain structured field errors or safe metadata. It must never
 contain passwords, bearer/refresh/reset/invitation tokens, database errors,
 stack traces, filesystem paths, or cloud credentials.
+
+## Frontend mock compatibility
+
+FE implementation reviewed: 2026-10-30. The conference/paper/notification mock
+currently returns `{ success: false, message }` on failure, without a stable
+`code` or `requestId`. Store errors carry HTTP 403 for forbidden operations and
+404 for missing resources; other thrown validation/state errors default to 400.
+These are browser-mock behaviors, not additions to the stable backend code table.
+
+When implementing those APIs, extend `ErrorResponse`/OpenAPI and define stable
+codes for conference access, missing conference/paper/version/attachment,
+deadline/page-limit violations, invalid workflow state and invalid invite code.
+Do not present new code names as implemented until the schema and service agree.
+Production validation must not trust client-provided PDF page counts.
+
+ZIP extraction/validation errors occur locally before project creation and have
+no HTTP status/code. Upload failures use existing project/file/asset errors.
+The FE attempts to delete an incomplete project; if cleanup fails too, it reports
+that the project remains available for deletion. Browser storage exhaustion in
+mock mode is also a local error, not a gateway `UPLOAD_TOO_LARGE` response.
+
+The current FE HTTP wrapper rejects the server's error body and its screens
+mostly display `message`; comprehensive branching on backend `code` is still
+integration work. Keep existing stable codes when replacing mock transports.
