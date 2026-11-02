@@ -1,0 +1,48 @@
+# This is a basic workflow to help you get started with Actions
+
+name: BE-CI
+
+# Controls when the workflow will run
+on:
+  # Triggers the workflow on push or pull request events but only for the "main" branch
+  push:
+    branches: [ dev, main ]
+  pull_request:
+    branches: [ dev, main ]
+
+  # Allows you to run this workflow manually from the Actions tab
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A workflow run is made up of one or more jobs that can run sequentially or in parallel
+jobs:
+  check-api-gateway:
+    runs-on: ubuntu-24.04
+
+    defaults:
+      run:
+        working-directory: services/api-gateway
+
+    steps:
+      - name: Lấy source code
+        uses: actions/checkout@v6
+
+      - name: Cài Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24.8.0
+
+      - name: Cài dependencies
+        run: npm ci
+
+      - name: Kiểm tra code
+        run: npm run lint
+
+      - name: Chạy test
+        run: npm test -- --ci
+
+      - name: Build ứng dụng
+        run: npm run build
+    
