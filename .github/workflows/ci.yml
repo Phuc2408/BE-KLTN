@@ -16,14 +16,21 @@ on:
 permissions:
   contents: read
 
-# A workflow run is made up of one or more jobs that can run sequentially or in parallel
 jobs:
-  check-api-gateway:
+  check-nest-services:
     runs-on: ubuntu-24.04
+
+    strategy:
+      fail-fast: false
+      matrix:
+        service:
+          - api-gateway
+          - identity-service
+          - project-service
 
     defaults:
       run:
-        working-directory: services/api-gateway
+        working-directory: services/${{ matrix.service }}
 
     steps:
       - name: Lấy source code
@@ -45,4 +52,32 @@ jobs:
 
       - name: Build ứng dụng
         run: npm run build
-    
+
+  check-compile-service:
+    runs-on: ubuntu-24.04
+
+    defaults:
+      run:
+        working-directory: services/compile-service
+
+    steps:
+      - name: Lấy source code
+        uses: actions/checkout@v6
+
+      - name: Cài Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: services/compile-service/go.mod
+          cache-dependency-path: services/compile-service/go.sum
+
+      - name: Cài dependencies
+        run: go mod download
+
+      - name: Kiểm tra code
+        run: go vet ./...
+
+      - name: Chạy test
+        run: go test -race ./...
+
+      - name: Build ứng dụng
+        run: go build ./cmd/...
