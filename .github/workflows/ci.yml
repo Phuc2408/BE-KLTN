@@ -76,8 +76,40 @@ jobs:
       - name: Build ứng dụng
         run: go build ./cmd/...
 
+  check-ai-service:
+    runs-on: ubuntu-24.04
+
+    defaults:
+      run:
+        working-directory: services/ai-service
+
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+      HF_HUB_OFFLINE: "1"
+      TOKENIZERS_PARALLELISM: "false"
+
+    steps:
+      - name: Lấy source code
+        uses: actions/checkout@v6
+
+      - name: Cài Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: services/ai-service/requirements-api.txt
+
+      - name: Cài dependencies API và test
+        run: python -m pip install -r requirements-api.txt
+
+      - name: Kiểm tra dependencies
+        run: python -m pip check
+
+      - name: Chạy test không cần model hoặc GPU
+        run: python -B -m unittest discover -s tests -v
+
   publish-images:
-    needs: [check-nest-services, check-compile-service]
+    needs: [check-nest-services, check-compile-service, check-ai-service]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
 
     runs-on: ubuntu-24.04
@@ -94,6 +126,7 @@ jobs:
           - identity-service
           - project-service
           - compile-service
+          - ai-service
 
     steps:
       - name: Lấy source code
