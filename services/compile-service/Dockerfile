@@ -13,6 +13,8 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/compile-api ./cmd/
 # (texlive/texlive:latest-full as of 2026-09-13). One image runs both commands.
 FROM texlive/texlive:latest-full@sha256:6530544393bd37b4aec8801292231ff61599aca43a04571306479a21591e87dd
 ENV TEXMFVAR=/var/cache/texmf
+# Invalidate per-project format caches when the immutable TeX distribution changes.
+ENV COMPILE_TEX_CACHE_VERSION=texlive-6530544393bd37b4aec8801292231ff61599aca43a04571306479a21591e87dd
 # Font caches are built once here, so the first xelatex or lualatex compile is not slow.
 RUN useradd --create-home --uid 10001 compile \
  && mkdir -p /work "$TEXMFVAR" \
@@ -22,5 +24,7 @@ RUN useradd --create-home --uid 10001 compile \
 COPY --from=build /out/ /usr/local/bin/
 USER compile
 WORKDIR /work
+# Biber's packaged Perl runtime is extracted once under the same UID/HOME as jobs.
+RUN HOME=/tmp biber --version
 EXPOSE 3003
 CMD ["compile-api"]

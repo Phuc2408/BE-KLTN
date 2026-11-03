@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestDetectEngine(t *testing.T) {
@@ -92,6 +93,32 @@ func TestTail(t *testing.T) {
 	}
 	if got := Tail("ab", 3); got != "ab" {
 		t.Errorf("Tail = %q", got)
+	}
+}
+
+func TestLogsAreSafeForDatabaseText(t *testing.T) {
+	log := "./main.tex:7: " + string([]byte{0xf7, 0xec, 0x6e, 0x67}) + "\x00 lỗi tiếng Việt\n"
+	for _, text := range []string{Tail(log, 64000), ErrorSummary(log, 4000)} {
+		if !utf8.ValidString(text) || strings.ContainsRune(text, '\x00') {
+			t.Errorf("log cannot be stored as PostgreSQL UTF-8 text: %q", text)
+		}
+		if !strings.Contains(text, "lỗi tiếng Việt") {
+			t.Errorf("valid Unicode was lost: %q", text)
+		}
+	}
+}
+
+func TestLogTruncationPreservesCharacterBoundaries(t *testing.T) {
+	log := "./main.tex:7: lỗi tiếng Việt 😀\n"
+	for limit := 0; limit <= len(log)+1; limit++ {
+		for _, text := range []string{Tail(log, limit), ErrorSummary(log, limit)} {
+			if len(text) > limit || !utf8.ValidString(text) {
+				t.Errorf("limit %d produced invalid or oversized log %q", limit, text)
+			}
+		}
+	}
+	if Tail(log, -1) != "" || ErrorSummary(log, -1) != "" {
+		t.Error("negative log limits must return empty text")
 	}
 }
 

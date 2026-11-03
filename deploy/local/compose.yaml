@@ -209,14 +209,16 @@ services:
       <<: *compile-environment
       WORK_DIR: /work
       COMPILE_TIMEOUT_SECONDS: 120
-      WORKER_CONCURRENCY: 2
+      COMPILE_FAST_PDFLATEX: ${COMPILE_FAST_PDFLATEX:-true}
+      WORKER_CONCURRENCY: ${COMPILE_WORKER_CONCURRENCY:-12}
       COMPILE_RETENTION_DAYS: 30
       CLEANUP_TIMEZONE: Asia/Bangkok
     # Per-project build caches survive restarts; memory and process limits
     # contain a runaway document.
     volumes:
       - compile_work:/work
-    mem_limit: 2g
+    # Throughput profile measured on the local i5-14600K / 32 GiB host.
+    mem_limit: ${COMPILE_WORKER_MEMORY_LIMIT:-4g}
     pids_limit: 512
     # A timed-out compile kills latexmk and the engines it started; an init
     # process reaps those orphans instead of leaving zombies against pids_limit.

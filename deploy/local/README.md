@@ -42,6 +42,40 @@ docker compose --env-file deploy/local/.env -f deploy/local/compose.yaml ps
 Services running on the host use the host endpoints. Services running inside
 Compose use the container endpoints and Docker DNS names.
 
+## Compile throughput profile
+
+The local worker defaults to **12 concurrent jobs and a 4 GiB memory limit**.
+This profile was measured on an i5-14600K / 32 GiB host with about 16 GiB assigned
+to Docker Desktop. It favors processing more queued documents over the latency
+of each document. Other services still need CPU and memory headroom.
+
+Override these values in the ignored `deploy/local/.env` when tuning another host:
+
+```dotenv
+COMPILE_WORKER_CONCURRENCY=12
+COMPILE_WORKER_MEMORY_LIMIT=4g
+COMPILE_FAST_PDFLATEX=true
+```
+
+Apply just the worker settings without restarting its dependencies:
+
+```powershell
+docker compose --env-file deploy/local/.env -f deploy/local/compose.yaml up -d --no-deps --no-build compile-worker
+```
+
+For a latency-oriented workstation, start with 2–4 slots and measure again.
+The optimized pdfLaTeX pipeline is integrated and enabled in this profile, with
+latexmk fallback for unsupported documents. Set `COMPILE_FAST_PDFLATEX=false` to
+use the original compiler path. See [compile service](../../services/compile-service/README.md)
+for cache behavior, compatibility, and the PDF compression tradeoff.
+
+The applied profile passed a real gateway burst of 12 distinct cold 114-page
+projects in **7.49 seconds**, versus **18.16 seconds** before integration. All PDFs
+matched the baseline at 108 DPI. Repeating those unchanged projects completed in
+**0.28 seconds** with byte-identical cached PDFs. Timings end at server completion,
+before browser download/render, and do not establish a 1,000-job latency guarantee.
+Measure again with the document mix and other services that will run on the host.
+
 ## AI runtime
 
 The detector starts on CPU by default, preloads its model before readiness, and

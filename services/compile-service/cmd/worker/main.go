@@ -16,6 +16,7 @@ import (
 
 	"kltn/compile-service/internal/config"
 	"kltn/compile-service/internal/jobs"
+	"kltn/compile-service/internal/latex"
 	"kltn/compile-service/internal/projects"
 	"kltn/compile-service/internal/queue"
 	"kltn/compile-service/internal/storage"
@@ -53,6 +54,9 @@ func main() {
 		log.Fatalf("storage: %v", err)
 	}
 
+	if err := latex.Warmup(ctx); err != nil {
+		log.Printf("compiler warmup unavailable; jobs retain latexmk fallback: %v", err)
+	}
 	jobStore := jobs.NewStore(pool)
 	w := &worker{
 		jobs:     jobStore,
