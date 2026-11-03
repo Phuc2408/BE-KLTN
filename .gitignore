@@ -1,6 +1,15 @@
 # Dependencies
 node_modules/
 
+# Python dependencies and cache
+.deps/
+.venv/
+__pycache__/
+*.py[cod]
+
+# Large model weights (mounted separately by ai-service)
+/demo_package/model/**/*.safetensors
+
 # Environment and secrets
 .env
 .env.*
