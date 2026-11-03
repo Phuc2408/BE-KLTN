@@ -33,7 +33,8 @@ compile jobs and PDFs after the configured retention period.
 
 [`services/ai-service`](services/ai-service) runs the A-prime/RIVF detector behind
 the gateway. It exposes no host port in Compose; model assets are mounted
-read-only from `demo_package`. The FE still needs migration from its AI mock.
+read-only from `demo_package`. The FE uses the detector contract in real mode;
+full mock mode remains explicit.
 
 The frontend talks only to [`services/api-gateway`](services/api-gateway) at
 `http://localhost:3000/api`. The gateway authenticates requests, applies rate

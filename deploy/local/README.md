@@ -48,6 +48,9 @@ The detector starts on CPU by default, preloads its model before readiness, and
 mounts `demo_package/model` and `demo_package/calibration` read-only. No AI port is
 published. CUDA is opt-in through `compose.gpu.yaml`; see
 [AI service](../../services/ai-service/README.md) for commands, limits and FE migration.
+When model assets are outside the repository, configure `AI_MODEL_HOST_DIR`
+and `AI_CALIBRATION_HOST_DIR` in the local environment. Both mounts are read-only;
+missing directories cause an explicit mount failure rather than an empty model.
 
 ## Persistence and reset
 

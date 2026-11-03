@@ -55,8 +55,18 @@ services:
       AI_MAX_UPLOAD_MB: ${AI_MAX_UPLOAD_MB:-20}
     # Internal only: browser requests go through api-gateway. Model assets are immutable.
     volumes:
-      - ../../demo_package/model:/models:ro
-      - ../../demo_package/calibration:/calibration:ro
+      - type: bind
+        source: ${AI_MODEL_HOST_DIR:-../../demo_package/model/aprime_deberta}
+        target: /models/aprime_deberta
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${AI_CALIBRATION_HOST_DIR:-../../demo_package/calibration}
+        target: /calibration
+        read_only: true
+        bind:
+          create_host_path: false
     expose: ["3004"]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:3004/ready', timeout=3)"]

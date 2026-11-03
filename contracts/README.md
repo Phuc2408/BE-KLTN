@@ -28,11 +28,12 @@ The HTTP server base URL is `http://localhost:3000/api`; the frontend calls only
 this gateway, never an internal service or MinIO directly. The internal AI service
 implements `POST /ai/detect` and `POST /ai/detect-file`. Other research modules
 remain reserved and return `503 DEPENDENCY_UNAVAILABLE`. Its real RIVF result
-replaces the previously reserved mock-only detection DTO; the FE has not yet
-migrated its transport, types or UI.
+replaces the previously reserved mock-only detection DTO; the FE renders the
+estimation, decision and HMM units directly.
 
-In the current FE, `POST /ai/detect` and `/conferences`, `/papers`,
-`/notifications` are intercepted by a browser mock even outside full mock mode.
+In the current FE, only `/conferences`, `/papers` and `/notifications` are
+intercepted by a browser mock outside full mock mode. Both AI detector routes
+use the gateway in real mode; full mock mode returns clearly marked fixtures.
 Review, Guideline and Reference call local mock functions directly. Conference
 paths are not yet owned by the gateway or defined in OpenAPI. The active
 Research Assistant excludes plagiarism, report and figure generation, although
