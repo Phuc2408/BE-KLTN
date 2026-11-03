@@ -5,8 +5,10 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"kltn/compile-service/internal/jobs"
 	"kltn/compile-service/internal/latex"
@@ -138,6 +140,29 @@ func TestLatexErrorIsReportedWithTheErrorLines(t *testing.T) {
 	}
 	if len(o.stored) != 0 || len(q.acked) != 1 {
 		t.Errorf("stored %v acked %v", o.stored, q.acked)
+	}
+}
+
+func TestLegacyLogBytesDoNotLeaveFinishedJobsRunning(t *testing.T) {
+	for name, failed := range map[string]bool{"succeeded": false, "failed": true} {
+		t.Run(name, func(t *testing.T) {
+			w, store, q, p, _ := setup(t, thesis, func(dir string) latex.Result {
+				pdf := filepath.Join(dir, latex.BuildDir, "main.pdf")
+				mustWrite := os.WriteFile(pdf, []byte("%PDF"), 0o644)
+				if mustWrite != nil {
+					t.Fatal(mustWrite)
+				}
+				return latex.Result{PDFPath: pdf, Failed: failed,
+					Log: "./main.tex:7: " + string([]byte{0xf7, 0xec}) + "\x00 lỗi tiếng Việt"}
+			})
+			w.handle(context.Background(), &queue.Message{ID: "1-0", JobID: "job-1"}, time.Minute)
+			if store.finished == nil || !utf8.ValidString(store.finished.log) || strings.ContainsRune(store.finished.log, '\x00') {
+				t.Fatalf("unsafe or missing recorded result: %+v", store.finished)
+			}
+			if len(p.reports) != 1 || !utf8.ValidString(p.reports[0].Error) || strings.ContainsRune(p.reports[0].Error, '\x00') || len(q.acked) != 1 {
+				t.Fatalf("job did not reach report/ack: reports=%+v acked=%v", p.reports, q.acked)
+			}
+		})
 	}
 }
 

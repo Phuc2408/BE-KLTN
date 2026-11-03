@@ -7,12 +7,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // BuildDir holds latexmk output inside the project directory. It survives
@@ -85,11 +87,21 @@ type Result struct {
 	Log      string
 	TimedOut bool
 	// Failed is true when latexmk exited with an error or produced no PDF.
-	Failed bool
+	Failed       bool
+	Pipeline     string
+	TexPasses    int
+	BiberRuns    int
+	FormatCached bool
 }
 
-// Run compiles mainPath inside dir with latexmk and the given engine.
+type executor func(context.Context, string, string, ...string) error
+
+// Run uses the optimized pdfLaTeX pipeline when enabled, with latexmk fallback.
 func Run(ctx context.Context, dir, mainPath, engine string, timeout time.Duration) (Result, error) {
+	return runWithExecutor(ctx, dir, mainPath, engine, timeout, runCommand)
+}
+
+func runWithExecutor(ctx context.Context, dir, mainPath, engine string, timeout time.Duration, execute executor) (Result, error) {
 	flag := map[string]string{"pdflatex": "-pdf", "xelatex": "-xelatex", "lualatex": "-lualatex"}[engine]
 	if flag == "" {
 		return Result{}, fmt.Errorf("unsupported engine %q", engine)
@@ -97,21 +109,70 @@ func Run(ctx context.Context, dir, mainPath, engine string, timeout time.Duratio
 
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "latexmk", flag,
+	started := time.Now()
+	if engine == "pdflatex" && OptimizedEnabled() {
+		result, err := runOptimized(ctx, dir, mainPath, execute)
+		if err == nil || ctx.Err() != nil {
+			if ctx.Err() != nil {
+				result.Failed = true
+				result.TimedOut = errors.Is(ctx.Err(), context.DeadlineExceeded)
+			}
+			log.Printf("compile project=%q pipeline=%s tex_passes=%d biber_runs=%d format_cached=%t elapsed=%s", filepath.Base(dir), result.Pipeline, result.TexPasses, result.BiberRuns, result.FormatCached, time.Since(started))
+			return result, nil
+		}
+		var restoreErr *sourceRestoreError
+		if errors.As(err, &restoreErr) {
+			return Result{}, err
+		}
+		log.Printf("compile project=%q fallback=latexmk reason=%q", filepath.Base(dir), err.Error())
+	}
+	runErr := execute(ctx, dir, "latexmk", flag,
 		"-interaction=nonstopmode", "-halt-on-error", "-file-line-error",
 		"-outdir="+BuildDir, filepath.ToSlash(mainPath))
+	result, err := collectResult(ctx, dir, BuildDir, mainPath, runErr)
+	result.Pipeline = "latexmk"
+	log.Printf("compile project=%q pipeline=latexmk elapsed=%s", filepath.Base(dir), time.Since(started))
+	return result, err
+}
+
+func runCommand(ctx context.Context, dir, program string, args ...string) error {
+	cmd := exec.CommandContext(ctx, program, args...)
 	cmd.Dir = dir
 	cmd.Env = sandboxEnv()
 	isolateProcessGroup(cmd)
-	runErr := cmd.Run()
+	output := &commandTail{}
+	cmd.Stdout, cmd.Stderr = output, output
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("%w: %s", err, Tail(string(output.data), 1800))
+	}
+	return nil
+}
 
+// Keep diagnostics bounded even when a document writes continuously to stdout.
+type commandTail struct{ data []byte }
+
+func (b *commandTail) Write(data []byte) (int, error) {
+	const capacity = 4096
+	n := len(data)
+	if n >= capacity {
+		b.data = append(b.data[:0], data[n-capacity:]...)
+		return n, nil
+	}
+	if extra := len(b.data) + n - capacity; extra > 0 {
+		b.data = append(b.data[:0], b.data[extra:]...)
+	}
+	b.data = append(b.data, data...)
+	return n, nil
+}
+
+func collectResult(ctx context.Context, dir, buildDir, mainPath string, runErr error) (Result, error) {
 	jobName := strings.TrimSuffix(filepath.Base(mainPath), filepath.Ext(mainPath))
 	result := Result{
-		PDFPath:  filepath.Join(dir, BuildDir, jobName+".pdf"),
+		PDFPath:  filepath.Join(dir, buildDir, jobName+".pdf"),
 		TimedOut: errors.Is(ctx.Err(), context.DeadlineExceeded),
 	}
-	if logBytes, err := os.ReadFile(filepath.Join(dir, BuildDir, jobName+".log")); err == nil {
-		result.Log = string(logBytes)
+	if logBytes, err := os.ReadFile(filepath.Join(dir, buildDir, jobName+".log")); err == nil {
+		result.Log = normalizeLog(string(logBytes))
 	}
 	var exitErr *exec.ExitError
 	if runErr != nil && !errors.As(runErr, &exitErr) && !result.TimedOut {
@@ -147,7 +208,10 @@ var errorLine = regexp.MustCompile(`^(!|[^\s:]+\.(tex|sty|cls|bib):\d+: )`)
 // ErrorSummary returns the first error lines of a LaTeX log with the line after
 // each, which usually shows the offending input.
 func ErrorSummary(log string, maxChars int) string {
-	lines := strings.Split(strings.ReplaceAll(log, "\r\n", "\n"), "\n")
+	if maxChars <= 0 {
+		return ""
+	}
+	lines := strings.Split(strings.ReplaceAll(normalizeLog(log), "\r\n", "\n"), "\n")
 	var summary []string
 	for i := 0; i < len(lines) && len(summary) < 12; i++ {
 		if errorLine.MatchString(lines[i]) {
@@ -163,15 +227,33 @@ func ErrorSummary(log string, maxChars int) string {
 		text = "LaTeX produced no PDF; see the compile log"
 	}
 	if len(text) > maxChars {
-		text = text[:maxChars]
+		end := maxChars
+		for end > 0 && !utf8.RuneStart(text[end]) {
+			end--
+		}
+		text = text[:end]
 	}
 	return text
 }
 
-// Tail keeps the last maxChars of a log, where the failure is reported.
+// Tail keeps at most maxChars bytes, without splitting a UTF-8 character.
 func Tail(log string, maxChars int) string {
+	if maxChars <= 0 {
+		return ""
+	}
+	log = normalizeLog(log)
 	if len(log) <= maxChars {
 		return log
 	}
-	return log[len(log)-maxChars:]
+	start := len(log) - maxChars
+	for start < len(log) && !utf8.RuneStart(log[start]) {
+		start++
+	}
+	return log[start:]
+}
+
+// TeX log output can contain legacy font-encoding bytes and NULs. PostgreSQL
+// text rejects both; they must not prevent a finished build from being recorded.
+func normalizeLog(log string) string {
+	return strings.ReplaceAll(strings.ToValidUTF8(log, "\uFFFD"), "\x00", "\uFFFD")
 }
