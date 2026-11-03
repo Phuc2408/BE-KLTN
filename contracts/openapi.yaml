@@ -621,6 +621,12 @@ paths:
     post:
       tags: [AI]
       operationId: detectAiText
+      description: >-
+        Clean English CS-paper prose, not raw LaTeX. At least 5 s40 units are
+        required; fewer than 30 units produces a warning. Estimates, the Z_k
+        decision, and HMM localization have distinct meanings. Offsets use
+        UTF-16 code units into the returned normalized text, not the input.
+        projectId requires active owner/editor access; nodeId requires projectId.
       requestBody:
         required: true
         content:
@@ -633,7 +639,46 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/AiDetectionResponse'}
         '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '422': {$ref: '#/components/responses/UnprocessableEntity'}
         '429': {$ref: '#/components/responses/TooManyRequests'}
+        '503': {$ref: '#/components/responses/ServiceUnavailable'}
+  /ai/detect-file:
+    post:
+      tags: [AI]
+      operationId: detectAiFile
+      description: >-
+        UTF-8 TXT or text-based PDF, up to 20 MiB by default. Scanned PDFs need
+        OCR outside this service. File extension and parser output are validated.
+        Optional project scope has the same permissions as detectAiText.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: {type: string, format: binary}
+                projectId: {$ref: '#/components/schemas/AiScopeId'}
+                nodeId: {$ref: '#/components/schemas/AiScopeId'}
+      responses:
+        '200':
+          description: Detection result from extracted text
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AiDetectionResponse'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '422': {$ref: '#/components/responses/UnprocessableEntity'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+        '503': {$ref: '#/components/responses/ServiceUnavailable'}
   /research/review:
     post:
       tags: [Research]
@@ -880,6 +925,9 @@ components:
     PayloadTooLarge: {$ref: '#/components/responses/Error413'}
     UnprocessableEntity: {$ref: '#/components/responses/Error422'}
     TooManyRequests: {$ref: '#/components/responses/Error429'}
+    ServiceUnavailable:
+      description: AI capability not implemented, unavailable, or inference failed.
+      content: {application/json: {schema: {$ref: '#/components/schemas/ErrorResponse'}}}
     Error400:
       description: Invalid request
       content: {application/json: {schema: {$ref: '#/components/schemas/ErrorResponse'}}}
@@ -1252,36 +1300,93 @@ components:
       properties:
         revision: {type: integer, minimum: 0}
 
-    AiRiskLevel: {type: string, enum: [low, medium, high]}
+    AiScopeId:
+      type: string
+      minLength: 1
+      maxLength: 128
+      pattern: '^[A-Za-z0-9_-]+$'
     AiDetectRequest:
       type: object
       additionalProperties: false
       required: [text]
+      dependentRequired:
+        nodeId: [projectId]
       properties:
         text: {type: string, minLength: 1, maxLength: 200000}
-        projectId: {type: string}
-        nodeId: {type: string}
-    AiSentence:
+        projectId: {$ref: '#/components/schemas/AiScopeId'}
+        nodeId: {$ref: '#/components/schemas/AiScopeId'}
+    AiUnit:
       type: object
-      required: [id, text, start, end, line, score, level]
+      required: [idx, start, end, para, words, score, p, post, flagged, flagged_p]
       properties:
-        id: {type: integer}
-        text: {type: string}
-        start: {type: integer, minimum: 0}
-        end: {type: integer, minimum: 0}
-        line: {type: integer, minimum: 1}
-        score: {type: number, minimum: 0, maximum: 100}
-        level: {$ref: '#/components/schemas/AiRiskLevel'}
-        suggestion: {type: string}
+        idx: {type: integer, minimum: 0}
+        start: {type: integer, minimum: 0, description: UTF-16 offset into result.text.}
+        end: {type: integer, minimum: 0, description: Exclusive UTF-16 offset into result.text.}
+        para: {type: integer, minimum: 0}
+        words: {type: integer, minimum: 0}
+        score: {type: number, minimum: 0, maximum: 1, description: Calibrated unit score before HMM smoothing.}
+        p: {type: number, minimum: 0, maximum: 1}
+        post: {type: [number, 'null'], minimum: 0, maximum: 1, description: HMM posterior used for localization.}
+        flagged: {type: boolean, description: HMM localization flag; separate from the document decision.}
+        flagged_p: {type: boolean}
+    AiEstimation:
+      type: object
+      required: [pihat, pihat_clipped, interval, interval_clipped, level]
+      properties:
+        pihat: {type: number, description: Unclipped estimated AI fraction; may fall outside 0-1.}
+        pihat_clipped: {type: number, minimum: 0, maximum: 1}
+        interval:
+          type: array
+          minItems: 2
+          maxItems: 2
+          items: {type: number}
+        interval_clipped:
+          type: array
+          minItems: 2
+          maxItems: 2
+          items: {type: number, minimum: 0, maximum: 1}
+        level: {type: number, const: 0.95, description: Nominal coverage; empirical coverage is lower.}
+    AiDecision:
+      type: object
+      required: [flag, statistic, threshold, p_value, alpha, rho_z, meaning]
+      properties:
+        flag: {type: boolean}
+        statistic: {type: number}
+        threshold: {type: number}
+        p_value: {type: number, minimum: 0, maximum: 1}
+        alpha: {type: number, const: 0.01}
+        rho_z: {type: number}
+        meaning: {type: string}
     AiDetectionResult:
       type: object
-      required: [overallScore, level, sentences, wordCount, analyzedAt]
+      description: >-
+        Real RIVF response, replacing the previously reserved mock-only DTO.
+        The current FE overallScore/sentences DTO needs a separate migration.
+      required: [text, offsetEncoding, n_units, n_words, estimation, decision, units, warnings, localization, n_flagged_units, analyzedAt, elapsed_s, model, device, layer, fit]
       properties:
-        overallScore: {type: number, minimum: 0, maximum: 100}
-        level: {$ref: '#/components/schemas/AiRiskLevel'}
-        sentences: {type: array, items: {$ref: '#/components/schemas/AiSentence'}}
-        wordCount: {type: integer, minimum: 0}
+        text: {type: string, description: Normalized text used by this analysis.}
+        offsetEncoding: {type: string, const: utf-16}
+        n_units: {type: integer, minimum: 5, maximum: 3000}
+        n_words: {type: integer, minimum: 0}
+        estimation: {$ref: '#/components/schemas/AiEstimation'}
+        decision: {$ref: '#/components/schemas/AiDecision'}
+        units: {type: array, items: {$ref: '#/components/schemas/AiUnit'}}
+        warnings: {type: array, items: {type: string}}
+        localization:
+          type: object
+          required: [method, threshold, n_flagged_hmm, n_flagged_p]
+          properties:
+            method: {type: string}
+            threshold: {type: number}
+            n_flagged_hmm: {type: integer, minimum: 0}
+            n_flagged_p: {type: integer, minimum: 0}
+        n_flagged_units: {type: integer, minimum: 0}
         analyzedAt: {type: string, format: date-time}
+        elapsed_s: {type: number, minimum: 0, description: Analysis time after model startup.}
+        model: {type: string}
+        device: {type: string, enum: [cpu, cuda]}
+        layer: {type: object}
+        fit: {type: object}
     AiDetectionResponse:
       type: object
       required: [success, message, data]

@@ -13,7 +13,7 @@ const requiredFrontendOperations = [
   'updateProjectMemberRole', 'removeProjectMember', 'listProjectInvitations',
   'inviteProjectMember', 'revokeProjectInvitation', 'getInvitationByToken',
   'acceptInvitation', 'declineInvitation', 'createCollaborationToken',
-  'flushCollaborationProject', 'detectAiText', 'reviewResearchDocument',
+  'flushCollaborationProject', 'detectAiText', 'detectAiFile', 'reviewResearchDocument',
   'checkResearchPlagiarism', 'checkResearchGuideline', 'verifyResearchReferences',
   'generateResearchFigure', 'getAdminStats', 'listAdminUsers', 'setAdminUserStatus',
   'requestAdminPasswordReset', 'revokeAdminUserSessions', 'listAdminAuditLogs',

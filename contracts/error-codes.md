@@ -32,8 +32,10 @@ should branch on `code`, not localized `message` text.
 | 410 | `INVITATION_EXPIRED` | Invitation has expired. |
 | 413 | `UPLOAD_TOO_LARGE` | Asset, guideline file, or request body exceeds the configured limit. |
 | 422 | `INVALID_MAIN_ENTRY` | Selected node is not a compilable `.tex` file in the project. |
+| 422 | `AI_TEXT_LENGTH_INVALID` | Too few/many detector units, or no extractable text; scanned PDFs require OCR. |
 | 423 | `ACCOUNT_BANNED` | Account is banned, optionally until a supplied time. |
 | 429 | `RATE_LIMITED` | Caller exceeded endpoint quota; honor `Retry-After`. |
+| 429 | `AI_BUSY` | This detector instance is already analyzing a document; retry after one second. |
 | 500 | `INTERNAL_ERROR` | Unexpected error; include `requestId`, never internal stack details. |
 | 503 | `DEPENDENCY_UNAVAILABLE` | A backend service, or a compile, AI, storage, or realtime dependency, is unavailable or not deployed. |
 

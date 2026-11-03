@@ -12,10 +12,10 @@ backend operation is implemented.
 ## Files
 
 - `openapi.yaml`: public HTTP API consumed by the web application. It contains
-  both the implemented four-service API and reserved future-scope operations.
+  both the implemented five-service API and reserved future-scope operations.
 - `asyncapi.yaml`: reserved realtime collaboration WebSocket contract; no
   collaboration service is implemented yet.
-- `internal/project-service.yaml`: private compile-to-project service API.
+- `internal/project-service.yaml`: private compile/AI-to-project service API.
 - `endpoint-matrix.md`: current FE calls, transport behavior, backend status
   and remaining integration work.
 - `frontend-workflows.md`: FE workflow additions, including ZIP import,
@@ -25,8 +25,11 @@ backend operation is implemented.
 - `error-codes.md`: stable machine-readable error meanings used by the FE.
 
 The HTTP server base URL is `http://localhost:3000/api`; the frontend calls only
-this gateway, never an internal service or MinIO directly. AI/research paths are
-declared for future scope and currently return `503 DEPENDENCY_UNAVAILABLE`.
+this gateway, never an internal service or MinIO directly. The internal AI service
+implements `POST /ai/detect` and `POST /ai/detect-file`. Other research modules
+remain reserved and return `503 DEPENDENCY_UNAVAILABLE`. Its real RIVF result
+replaces the previously reserved mock-only detection DTO; the FE has not yet
+migrated its transport, types or UI.
 
 In the current FE, `POST /ai/detect` and `/conferences`, `/papers`,
 `/notifications` are intercepted by a browser mock even outside full mock mode.

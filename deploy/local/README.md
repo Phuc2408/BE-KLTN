@@ -3,12 +3,12 @@
 This Compose stack provides development-only infrastructure and runnable
 application services as they are implemented. It currently includes the NestJS
 API gateway, identity service, project service, and compile service (API and
-worker).
+worker), plus the internal Python AI service.
 
 ## Requirements
 
 - Docker Desktop with Docker Compose v2
-- At least 4 GB of memory available to Docker
+- At least 4 GB of memory for infrastructure, plus several GB for the AI model
 
 ## Start
 
@@ -30,6 +30,7 @@ docker compose --env-file deploy/local/.env -f deploy/local/compose.yaml ps
 | Identity service (internal; reach it through the gateway) | not published | `http://identity-service:3001` |
 | Project service (internal; reach it through the gateway) | not published | `http://project-service:3002` |
 | Compile API (internal; reach it through the gateway) | not published | `http://compile-api:3003` |
+| AI service (internal; reach it through the gateway) | not published | `http://ai-service:3004` |
 | PostgreSQL | `localhost:5432` | `postgres:5432` |
 | MongoDB | `localhost:27017` | `mongodb:27017` |
 | Redis | `localhost:6379` | `redis:6379` |
@@ -40,6 +41,13 @@ docker compose --env-file deploy/local/.env -f deploy/local/compose.yaml ps
 
 Services running on the host use the host endpoints. Services running inside
 Compose use the container endpoints and Docker DNS names.
+
+## AI runtime
+
+The detector starts on CPU by default, preloads its model before readiness, and
+mounts `demo_package/model` and `demo_package/calibration` read-only. No AI port is
+published. CUDA is opt-in through `compose.gpu.yaml`; see
+[AI service](../../services/ai-service/README.md) for commands, limits and FE migration.
 
 ## Persistence and reset
 

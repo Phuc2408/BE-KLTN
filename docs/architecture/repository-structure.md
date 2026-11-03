@@ -1,11 +1,11 @@
 # Repository structure
 
 Status: Current implementation  
-Last updated: 2026-09-23
+Last updated: 2026-11-03
 
 ## Scope today
 
-This repository currently contains four runnable application services. They
+This repository currently contains five runnable application services. They
 communicate over HTTP through versioned contracts; no service reads another
 service's database.
 
@@ -15,11 +15,11 @@ service's database.
 | `identity-service` | TypeScript / NestJS | Accounts, tokens, password reset, profiles, admin actions and audit log | PostgreSQL `identity_db` |
 | `project-service` | TypeScript / NestJS | Projects, file tree, assets, sharing and invitations | PostgreSQL `project_db`, project-assets bucket |
 | `compile-service` | Go | Asynchronous LaTeX compilation and PDF delivery | PostgreSQL `compile_db`, Redis Stream, compile-outputs bucket |
+| `ai-service` | Python / FastAPI | RIVF text/file detection; future AI/research modules | Read-only model/calibration files; no database |
 
-`collaboration-service`, `ai-research-service`, and `notification-service` are
-not present in this repository. Their contract entries are future scope; gateway
-routes for AI/research answer `503 DEPENDENCY_UNAVAILABLE` until an owning
-service is deployed. Password-reset and invitation URLs are returned only for
+`collaboration-service` and `notification-service` are not present in this
+repository. Other AI/research capabilities are reserved modules in `ai-service`
+and answer `503 DEPENDENCY_UNAVAILABLE` until implemented. Password-reset and invitation URLs are returned only for
 local development until notification delivery exists.
 
 ## Current tree
@@ -47,13 +47,14 @@ BE-KLTN/
 │   ├── api-gateway/
 │   ├── identity-service/
 │   ├── project-service/
-│   └── compile-service/
+│   ├── compile-service/
+│   └── ai-service/
 └── README.md
 ```
 
 PostgreSQL, Redis, MinIO, MongoDB, and Mailpit are local infrastructure in
 Compose. MongoDB and Mailpit are provisioned for future collaboration and email
-delivery; the four current application services do not depend on them to serve
+delivery; the current application services do not depend on them to serve
 their core flows.
 
 ## Local conventions

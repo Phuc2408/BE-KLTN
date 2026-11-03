@@ -1,0 +1,15 @@
+# Opt in with: -f deploy/local/compose.yaml -f deploy/local/compose.gpu.yaml
+services:
+  ai-service:
+    build:
+      args:
+        TORCH_INDEX_URL: https://download.pytorch.org/whl/cu128
+    environment:
+      AI_DEVICE: cuda
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]

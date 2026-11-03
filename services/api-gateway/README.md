@@ -6,8 +6,9 @@ data; all logic is in `src/gateway.ts`.
 - **Routing** by path prefix: `/api/auth`, `/api/users`, `/api/admin` go to the
   identity service; `/api/projects` and `/api/invitations` to the project
   service. `/api/projects/{projectId}/compilations[/...]` is matched first and
-  goes to compile-service. `/api/ai` and `/api/research` are reserved for a
-  future service and currently answer `503 DEPENDENCY_UNAVAILABLE`. An unknown
+  goes to compile-service. `/api/ai` and `/api/research` go to the internal
+  `ai-service` via `AI_SERVICE_URL` (legacy `AI_RESEARCH_SERVICE_URL` is a
+  fallback). Detection is implemented; other research modules answer 503. An unknown
   prefix answers `404 ROUTE_NOT_FOUND`.
 - **Authentication**: every route except the contract's public ones needs a
   valid access token (`401 AUTH_ACCESS_TOKEN_INVALID`); `/api/admin` also needs
@@ -18,6 +19,9 @@ data; all logic is in `src/gateway.ts`.
   per minute on register, login, forgot-password, and reset-password. Limits
   are per gateway instance.
 - **CORS** is decided by the gateway; CORS headers from services are dropped.
+- **Timeouts**: AI/research proxies use `AI_PROXY_TIMEOUT_MS` (120 seconds by
+  default); other services keep 30 seconds. Startup model loading is handled by
+  AI readiness rather than the first analysis request.
 
 ## Run
 

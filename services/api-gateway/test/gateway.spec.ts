@@ -25,6 +25,10 @@ describe('API gateway', () => {
 
   beforeAll(async () => {
     upstream = createServer((req, res) => {
+      if (req.url === '/api/ai/unavailable') {
+        req.socket.destroy();
+        return;
+      }
       let body = '';
       req.on('data', (chunk: Buffer) => (body += chunk.toString()));
       req.on('end', () => {
@@ -38,6 +42,7 @@ describe('API gateway', () => {
     Object.assign(process.env, {
       IDENTITY_SERVICE_URL: `http://127.0.0.1:${(upstream.address() as AddressInfo).port}`,
       AI_RESEARCH_SERVICE_URL: 'http://127.0.0.1:1', // refuses connections
+      AI_SERVICE_URL: `http://127.0.0.1:${(upstream.address() as AddressInfo).port}`,
       // Stands in for compile-service while PROJECT_SERVICE_URL stays unset.
       COMPILE_SERVICE_URL: `http://127.0.0.1:${(upstream.address() as AddressInfo).port}`,
       JWT_ACCESS_SECRET: SECRET,
@@ -101,7 +106,7 @@ describe('API gateway', () => {
   it.each([
     ['an unknown path', '/api/nope', 404, 'ROUTE_NOT_FOUND'],
     ['a service not deployed', '/api/projects', 503, 'DEPENDENCY_UNAVAILABLE'],
-    ['a service that is down', '/api/ai/detect', 503, 'DEPENDENCY_UNAVAILABLE'],
+    ['a service that is down', '/api/ai/unavailable', 503, 'DEPENDENCY_UNAVAILABLE'],
   ])('answers %s with the contract error', async (_case, path, status, code) => {
     const res = await http()
       .get(path)
@@ -120,6 +125,32 @@ describe('API gateway', () => {
 
     const project = await http().get('/api/projects/p1/compilationsX').set('authorization', bearer);
     expect([project.status, codeOf(project)]).toEqual([503, 'DEPENDENCY_UNAVAILABLE']);
+  });
+
+  it('protects AI requests and forwards them to AI_SERVICE_URL with the full body', async () => {
+    expect((await http().post('/api/ai/detect').send({ text: 'private text' })).status).toBe(401);
+    expect(received).toHaveLength(0);
+
+    const bearer = `Bearer ${await token('user')}`;
+    const payload = { text: 'Research text', projectId: 'p1', nodeId: 'n1' };
+    const response = await http().post('/api/ai/detect').set('authorization', bearer).send(payload);
+    expect(response.status).toBe(200);
+    expect(received[0]).toEqual({
+      url: '/api/ai/detect', body: JSON.stringify(payload), authorization: bearer,
+    });
+  });
+
+  it('streams AI file uploads and routes reserved research capabilities to the same service', async () => {
+    const bearer = `Bearer ${await token('user')}`;
+    const upload = await http().post('/api/ai/detect-file').set('authorization', bearer)
+      .attach('file', Buffer.from('paper text'), 'paper.txt');
+    expect(upload.status).toBe(200);
+    expect(received[0].url).toBe('/api/ai/detect-file');
+    expect(received[0].body).toContain('paper text');
+
+    const research = await http().post('/api/research/review').set('authorization', bearer).send({ text: 'paper' });
+    expect(research.status).toBe(200);
+    expect(received[1].url).toBe('/api/research/review');
   });
 
   it('rate limits credential routes per address', async () => {

@@ -119,7 +119,10 @@ function createRateLimit(maxPerMinute: number): ReturnType<typeof rateLimit> {
 function buildServiceRoutes(): ServiceRoute[] {
   const identity = createProxy(readEnv('IDENTITY_SERVICE_URL'));
   const project = createOptionalProxy(process.env.PROJECT_SERVICE_URL);
-  const aiResearch = createOptionalProxy(process.env.AI_RESEARCH_SERVICE_URL);
+  const aiResearch = createOptionalProxy(
+    process.env.AI_SERVICE_URL || process.env.AI_RESEARCH_SERVICE_URL,
+    Number(process.env.AI_PROXY_TIMEOUT_MS ?? 120_000),
+  );
   const compile = createOptionalProxy(process.env.COMPILE_SERVICE_URL);
 
   return [
@@ -193,16 +196,19 @@ async function verifyToken(
 // Bước 5: chuyển tiếp request sang service
 // ---------------------------------------------------------------------------
 
-function createOptionalProxy(serviceUrl: string | undefined): RequestHandler | null {
-  return serviceUrl ? createProxy(serviceUrl) : null;
+function createOptionalProxy(serviceUrl: string | undefined, timeoutMs = 30_000): RequestHandler | null {
+  return serviceUrl ? createProxy(serviceUrl, timeoutMs) : null;
 }
 
-function createProxy(serviceUrl: string): RequestHandler {
+function createProxy(serviceUrl: string, timeoutMs = 30_000): RequestHandler {
+  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+    throw new Error('Proxy timeout must be a positive number');
+  }
   return createProxyMiddleware({
     target: serviceUrl,
     changeOrigin: true, // đổi header Host thành địa chỉ của service
     xfwd: true, // thêm X-Forwarded-For để service biết IP gốc của người dùng
-    proxyTimeout: 30_000,
+    proxyTimeout: timeoutMs,
     // Bỏ trang lỗi mặc định của thư viện (dạng text, lộ địa chỉ nội bộ) để tự trả lỗi JSON
     ejectPlugins: true,
     plugins: [debugProxyErrorsPlugin, proxyEventsPlugin],

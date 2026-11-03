@@ -221,11 +221,14 @@ components/mock definitions/reserved OpenAPI operations remain disconnected.
 |---|---|---|
 | Overview | Aggregates 4 checks; runs Review/AI/Reference and optionally selected Guideline, then returns to Overview | No new overview/report endpoint |
 | Review | Direct `mockResearchService.review(source)` for grammar, academic style, structure | Reserved `POST /research/review` |
-| AI | `POST /ai/detect` intercepted by the pending-endpoint mock | Implement service and remove interception |
+| AI | `POST /ai/detect` intercepted by the pending-endpoint mock | Internal ai-service now implements text/file detection. Migrate types/UI to real RIVF branches and normalized-text UTF-16 offsets, then remove interception. |
 | Guideline | Direct mock with source and selected PDF/preset `{ name, size, type }`; metadata only | Real multipart upload/content extraction via reserved `POST /research/guideline` |
 | Reference | Direct `mockResearchService.references(source)` using citations/bibitems in the open file | Reserved `POST /research/references`, real metadata/DOI checks |
 
 Analysis reads the open file, not the whole project. AI also supports selection
 scanning: `{ text, projectId?, nodeId? }` → `{ success, message, data: AiDetectionResult }`.
 Scores remain simulated even when other FE requests reach the real gateway.
+The implemented BE response is now `estimation`, `decision`, `units`, warnings and
+normalized `text`; it does not provide the mock `overallScore/sentences` or rewrite
+suggestions. FE migration is intentionally separate from service deployment.
 Current active Research Assistant issues no plagiarism/report/figure request.

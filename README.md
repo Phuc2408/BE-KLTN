@@ -1,7 +1,7 @@
 # BE-KLTN
 
-Backend for the KLTN LaTeX Studio. Four application services currently run in
-Docker Compose: API gateway, identity, project, and compile.
+Backend for the KLTN LaTeX Studio. Five application services are configured in
+Docker Compose: API gateway, identity, project, compile, and AI.
 
 ## Architecture sources of truth
 
@@ -10,9 +10,9 @@ Docker Compose: API gateway, identity, project, and compile.
 - [Authorization rules](contracts/authorization.md)
 - [Frontend endpoint migration](contracts/endpoint-matrix.md)
 
-The public `openapi.yaml` also reserves collaboration, AI, research, and email
-delivery operations for later phases. Those services are not in this repository
-yet; the gateway returns `503 DEPENDENCY_UNAVAILABLE` for AI/research paths.
+The public `openapi.yaml` also reserves collaboration, research, and email
+delivery operations for later phases. The internal AI service implements RIVF
+text/file detection; other research capabilities return `503 DEPENDENCY_UNAVAILABLE`.
 Services communicate through contracts and never read another service's database.
 
 ## Local infrastructure
@@ -30,6 +30,10 @@ file tree, MinIO-backed assets, sharing, and invitations.
 [`services/compile-service`](services/compile-service) is a Go API and worker
 that compiles projects to PDF with TeX Live. Its worker also removes terminal
 compile jobs and PDFs after the configured retention period.
+
+[`services/ai-service`](services/ai-service) runs the A-prime/RIVF detector behind
+the gateway. It exposes no host port in Compose; model assets are mounted
+read-only from `demo_package`. The FE still needs migration from its AI mock.
 
 The frontend talks only to [`services/api-gateway`](services/api-gateway) at
 `http://localhost:3000/api`. The gateway authenticates requests, applies rate

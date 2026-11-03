@@ -26,7 +26,7 @@ The canonical project/file/compile migration is complete in the FE.
 | Sharing | `/projects/{projectId}/members` and `/invitations` routes | Implemented | Connected membership/invitation actions and owner/editor/viewer controls. |
 | Invitation | `GET /invitations/{token}`, then `POST .../accept` or `.../decline` | Implemented | Public lookup; signed-in accept/decline. Separate from conference codes. |
 | Realtime | Collaboration token and flush | Not implemented | Optional Yjs/Hocuspocus flow requires `NEXT_PUBLIC_COLLAB_URL`; leave unset for REST saves. Current mock has no token/flush handlers. |
-| AI detection | `POST /ai/detect` | Reserved; not implemented | HTTP call is intercepted by the pending-endpoint mock even outside full mock mode. |
+| AI detection | `POST /ai/detect`, `POST /ai/detect-file` | Implemented by internal ai-service | FE still intercepts text detection with the pending mock. Migrate DTO/UI to estimation, decision and units before removing interception; file upload is not wired in FE. |
 | Review, Guideline, Reference | Reserved `/research/review`, `/research/guideline`, `/research/references` | Not implemented | Calls local `mockResearchService` directly, not HTTP; Guideline reads PDF metadata only. |
 | Removed research modules | Reserved `/research/plagiarism`, `/research/figures`; no report request | No active FE integration | **Đạo văn**, **Báo cáo**, **Hình** removed from navigation, overview and run-all; old components/reserved schemas may remain. |
 | Conferences | `/conferences` and settings/member/invite-code routes | No gateway ownership/OpenAPI operations yet | FE screens/services implemented; intercepted by mock in both modes. See [conference contract](frontend-workflows.md#conference-review-workflow). |
