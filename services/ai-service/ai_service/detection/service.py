@@ -22,11 +22,15 @@ class DetectionService:
         finally:
             self.lock.release()
 
-    def analyze(self, text, warnings=()):
+    def analyze(self, text, warnings=(), source_format="text"):
         with self.slot():
-            return self._analyze(text, warnings)
+            if source_format == "latex":
+                from .latex import latex_to_prose
+                text, extracted_warnings = latex_to_prose(text)
+                warnings = [*warnings, *extracted_warnings]
+            return self._analyze(text, warnings, {"format": source_format})
 
-    def _analyze(self, text, warnings=()):
+    def _analyze(self, text, warnings=(), input_info=None):
         try:
             result = self.detector.analyze(text, extra_warnings=warnings)
             if not result.get("ok"):
@@ -41,6 +45,7 @@ class DetectionService:
             for unit in result["units"]:
                 unit["start"], unit["end"] = offsets[unit["start"]], offsets[unit["end"]]
             result["offsetEncoding"] = "utf-16"
+            result["input"] = input_info or {"format": "text"}
             result["analyzedAt"] = datetime.now(timezone.utc).isoformat()
             return {"success": True, "message": "AI detection completed", "data": result}
         except ApiError:
@@ -67,7 +72,7 @@ class DetectionService:
                 raise ApiError(400, "VALIDATION_FAILED", "Text files must use UTF-8 encoding") from None
         if not text.strip():
             raise ApiError(422, "AI_TEXT_LENGTH_INVALID", "No readable text was found; scanned PDFs require OCR")
-        return self._analyze(text, warnings)
+        return self._analyze(text, warnings, {"format": "pdf" if filename.lower().endswith(".pdf") else "txt", "filename": filename})
 
 
 def load_detector(settings):

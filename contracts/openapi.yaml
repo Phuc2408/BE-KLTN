@@ -622,7 +622,9 @@ paths:
       tags: [AI]
       operationId: detectAiText
       description: >-
-        Clean English CS-paper prose, not raw LaTeX. At least 5 s40 units are
+        English CS-paper prose, or current-file LaTeX with sourceFormat=latex.
+        LaTeX is parsed into prose without executing TeX or reading input/include
+        files; warnings describe extraction limitations. At least 5 s40 units are
         required; fewer than 30 units produces a warning. Estimates, the Z_k
         decision, and HMM localization have distinct meanings. Offsets use
         UTF-16 code units into the returned normalized text, not the input.
@@ -1313,6 +1315,7 @@ components:
         nodeId: [projectId]
       properties:
         text: {type: string, minLength: 1, maxLength: 200000}
+        sourceFormat: {type: string, enum: [text, latex], default: text}
         projectId: {$ref: '#/components/schemas/AiScopeId'}
         nodeId: {$ref: '#/components/schemas/AiScopeId'}
     AiUnit:
@@ -1360,12 +1363,18 @@ components:
     AiDetectionResult:
       type: object
       description: >-
-        Real RIVF response, replacing the previously reserved mock-only DTO.
-        The current FE overallScore/sentences DTO needs a separate migration.
-      required: [text, offsetEncoding, n_units, n_words, estimation, decision, units, warnings, localization, n_flagged_units, analyzedAt, elapsed_s, model, device, layer, fit]
+        RIVF estimation, document hypothesis test, and independent HMM localization.
+        Offsets refer only to the returned normalized text, not the source editor.
+      required: [text, offsetEncoding, input, n_units, n_words, estimation, decision, units, warnings, localization, n_flagged_units, analyzedAt, elapsed_s, model, device, layer, fit]
       properties:
         text: {type: string, description: Normalized text used by this analysis.}
         offsetEncoding: {type: string, const: utf-16}
+        input:
+          type: object
+          required: [format]
+          properties:
+            format: {type: string, enum: [text, latex, txt, pdf]}
+            filename: {type: string, description: Original uploaded filename; untrusted display text.}
         n_units: {type: integer, minimum: 5, maximum: 3000}
         n_words: {type: integer, minimum: 0}
         estimation: {$ref: '#/components/schemas/AiEstimation'}

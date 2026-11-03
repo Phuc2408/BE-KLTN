@@ -1,4 +1,4 @@
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, File, Form, Request, UploadFile
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -12,6 +12,7 @@ router = APIRouter(prefix="/api/ai", tags=["AI"])
 class DetectRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     text: str = Field(min_length=1, max_length=200000)
+    sourceFormat: Literal["text", "latex"] = "text"
     projectId: str | None = Field(default=None, min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_-]+$")
     nodeId: str | None = Field(default=None, min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_-]+$")
 
@@ -31,7 +32,7 @@ async def authorize(request, project_id, node_id):
 @router.post("/detect")
 async def detect(body: DetectRequest, request: Request):
     await authorize(request, body.projectId, body.nodeId)
-    return await run_in_threadpool(request.app.state.detection.analyze, body.text)
+    return await run_in_threadpool(request.app.state.detection.analyze, body.text, source_format=body.sourceFormat)
 
 
 @router.post("/detect-file")

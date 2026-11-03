@@ -101,6 +101,41 @@ class ServiceTests(unittest.TestCase):
             self.assertEqual(response.status_code, 400)
             self.assertNotIn("input", str(response.json()))
 
+    def test_latex_request_extracts_prose_before_scoring(self):
+        self.detector.analyze = Mock(wraps=self.detector.analyze)
+        source = r"""\documentclass{article}
+\title{Hidden title}\begin{document}
+The \textbf{important \emph{finding}} remains visible. % PRIVATE_COMMENT
+The next statement cites evidence \citep{PRIVATE_CITATION} and removes $SECRET_MATH$.
+\begin{table}PRIVATE_TABLE\end{table}
+\input{../private-file}\include{other-chapter}
+\end{document}"""
+        response = self.detect(source, sourceFormat="latex")
+        self.assertEqual(response.status_code, 200, response.text)
+        scored = self.detector.analyze.call_args.args[0]
+        self.assertIn("important finding", scored)
+        for hidden in ("Hidden title", "PRIVATE_COMMENT", "PRIVATE_CITATION", "SECRET_MATH", "PRIVATE_TABLE", "private-file", "other-chapter"):
+            self.assertNotIn(hidden, scored)
+        self.assertEqual(response.json()["data"]["input"], {"format": "latex"})
+        self.assertTrue(response.json()["data"]["warnings"])
+
+    def test_source_format_validation_and_malformed_latex(self):
+        self.assertEqual(self.detect(sourceFormat="html").status_code, 400)
+        self.assertEqual(self.detect(r"\textbf{unfinished", sourceFormat="latex").status_code, 400)
+        self.assertEqual(self.detect().json()["data"]["input"], {"format": "text"})
+
+    def test_file_metadata_and_scanned_pdf_error(self):
+        from pypdf import PdfWriter
+        stream = io.BytesIO()
+        writer = PdfWriter()
+        writer.add_blank_page(width=200, height=200)
+        writer.write(stream)
+        response = self.client.post("/api/ai/detect-file", files={"file": ("scan.pdf", stream.getvalue())}, headers=bearer())
+        self.assertEqual(response.status_code, 422)
+        self.assertIn("OCR", response.json()["message"])
+        response = self.client.post("/api/ai/detect-file", files={"file": ("paper.txt", b"test content")}, headers=bearer())
+        self.assertEqual(response.json()["data"]["input"], {"format": "txt", "filename": "paper.txt"})
+
     def test_project_denial_happens_before_inference(self):
         async def deny(*_args):
             raise ApiError(403, "PROJECT_FORBIDDEN", "Not allowed")
