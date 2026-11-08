@@ -29,6 +29,7 @@ function account(overrides: Partial<AccountOrmEntity> = {}): AccountOrmEntity {
     id: TARGET_ID,
     email: 'target@example.com',
     passwordHash: 'not-returned',
+    authProvider: 'local', ftisuIssuer: null, ftisuSubject: null, ftisuRoles: [],
     firstName: 'Target',
     lastName: 'User',
     role: 'user',

@@ -5,6 +5,8 @@ Docker Compose: API gateway, identity, project, compile, and AI.
 
 ## Architecture sources of truth
 
+- [FTISU LMS OAuth/OIDC integration and activation](docs/integrations/ftisu.md)
+
 - [Repository structure](docs/architecture/repository-structure.md)
 - [HTTP and realtime contracts](contracts/README.md)
 - [Authorization rules](contracts/authorization.md)

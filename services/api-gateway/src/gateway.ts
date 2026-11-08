@@ -32,6 +32,10 @@ const AUTH_ROUTES = [
   '/api/auth/login',
   '/api/auth/forgot-password',
   '/api/auth/reset-password',
+  '/api/auth/ftisu/login',
+  '/api/auth/ftisu/register',
+  '/api/auth/ftisu/forgot-password',
+  '/api/auth/ftisu/reset-password',
 ];
 
 interface ServiceRoute {
@@ -76,6 +80,28 @@ export function configureGateway(app: NestExpressApplication): void {
 
     // Bước 4: kiểm tra đăng nhập (route public thì bỏ qua)
     if (!isPublicRoute(req.method, req.path)) {
+      // Provider tokens never enter the browser. Identity resolves the opaque
+      // cookie and issues a request-scoped internal bearer for existing services.
+      if (!req.headers.authorization && readFtisuCookie(req.headers.cookie)) {
+        if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) &&
+            !readEnv('CORS_ORIGINS').split(',').map(origin => origin.trim()).includes(req.header('origin') ?? '')) {
+          return sendError(res, 403, 'FTISU_ORIGIN_INVALID', 'Request origin is not allowed');
+        }
+        try {
+          const response = await fetch(`${readEnv('IDENTITY_SERVICE_URL')}/internal/auth/ftisu/resolve`, {
+            method: 'POST', headers: { 'content-type': 'application/json',
+              'x-internal-api-token': process.env.INTERNAL_API_TOKEN ?? '' },
+            body: JSON.stringify({ sessionToken: readFtisuCookie(req.headers.cookie) }),
+            signal: AbortSignal.timeout(35_000), redirect: 'error',
+          });
+          const result = await response.json() as { accessToken?: string; code?: string; message?: string };
+          if (!response.ok) return sendError(res, response.status, result.code ?? 'FTISU_SESSION_INVALID', result.message ?? 'FTISU session is unavailable');
+          if (!result.accessToken) throw new Error('Invalid identity response');
+          req.headers.authorization = `Bearer ${result.accessToken}`;
+        } catch {
+          return sendError(res, 503, 'DEPENDENCY_UNAVAILABLE', 'FTISU session service is unavailable');
+        }
+      }
       const user = await verifyToken(jwt, req.headers.authorization);
       if (!user) {
         return sendError(
@@ -152,6 +178,10 @@ function startsWith(prefix: string): (path: string) => boolean {
 
 /** Các route không cần đăng nhập, đúng với `security: []` trong contract. */
 function isPublicRoute(method: string, path: string): boolean {
+  const ftisuGet = ['config', 'start', 'callback', 'session'];
+  const ftisuPost = ['login', 'register', 'refresh', 'logout', 'forgot-password', 'reset-password'];
+  if ((method === 'GET' && ftisuGet.some(route => path === `/api/auth/ftisu/${route}`)) ||
+      (method === 'POST' && ftisuPost.some(route => path === `/api/auth/ftisu/${route}`))) return true;
   // Refresh cũng public: frontend gửi kèm token đã hết hạn khi xin token mới
   if (method === 'POST' && [...AUTH_ROUTES, '/api/auth/refresh'].includes(path)) {
     return true;
@@ -160,6 +190,12 @@ function isPublicRoute(method: string, path: string): boolean {
   // GET /api/invitations/:token — người được mời xem lời mời trước khi đăng nhập
   const parts = path.split('/'); // ['', 'api', 'invitations', '<token>']
   return method === 'GET' && parts.length === 4 && parts[2] === 'invitations' && parts[3] !== '';
+}
+
+function readFtisuCookie(header: string | undefined): string {
+  const matches = (header ?? '').split(';').map(item => item.trim()).filter(item => item.startsWith('ftisu_session='));
+  const value = matches.length === 1 ? matches[0].slice('ftisu_session='.length) : '';
+  return /^[A-Za-z0-9_-]{43}$/.test(value) ? value : '';
 }
 
 function createJwtVerifier(): JwtService {

@@ -11,6 +11,7 @@ import { AuditEventOrmEntity } from '../../database/entities/audit-event.orm-ent
 import { PasswordResetTokenOrmEntity } from '../../database/entities/password-reset-token.orm-entity';
 import { RefreshSessionOrmEntity } from '../../database/entities/refresh-session.orm-entity';
 import type { ClientContext } from '../../shared/http/client-context';
+import { ApiException } from '../../shared/http/api-exception';
 
 /**
  * Audit actions exposed by `GET /admin/audit-logs`. The persisted `event_type`
@@ -258,6 +259,10 @@ export class AdminRepository {
       if (!account) return { kind: 'unknownAccount' };
 
       const resets = manager.getRepository(PasswordResetTokenOrmEntity);
+      if (account.authProvider === 'ftisu') {
+        throw new ApiException(
+          'FTISU_PASSWORD_MANAGED', 'Mật khẩu tài khoản này được quản lý tại FTISU LMS.', 409);
+      }
       await resets.update(
         { accountId: account.id, consumedAt: IsNull() },
         { consumedAt: command.now },
@@ -329,6 +334,9 @@ export class AdminRepository {
     const result = await manager
       .getRepository(RefreshSessionOrmEntity)
       .update({ accountId, revokedAt: IsNull() }, { revokedAt: now });
+    if ((await manager.getRepository(AccountOrmEntity).findOneBy({ id: accountId }))?.authProvider === 'ftisu') {
+      await manager.query('UPDATE ftisu_sessions SET revoked_at=$1 WHERE account_id=$2 AND revoked_at IS NULL', [now, accountId]);
+    }
     return result.affected ?? 0;
   }
 

@@ -1,0 +1,101 @@
+import { randomUUID } from 'node:crypto';
+import { Injectable } from '@nestjs/common';
+import { DataSource, type EntityManager } from 'typeorm';
+import { AccountOrmEntity, isAccountBanned } from '../../database/entities/account.orm-entity';
+import { ApiException } from '../../shared/http/api-exception';
+import type { FtisuUser } from './ftisu.provider';
+
+export interface FtisuSessionRow {
+  id: string;
+  token_hash: string;
+  account_id: string;
+  encrypted_tokens: string;
+  expires_at: Date;
+  revoked_at: Date | null;
+}
+
+@Injectable()
+export class FtisuRepository {
+  constructor(private readonly dataSource: DataSource) {}
+
+  async createSession(input: { hash: string; encryptedTokens: string; user: FtisuUser; issuer: string }): Promise<void> {
+    try {
+      await this.dataSource.transaction(async manager => {
+        const account = await this.syncAccount(manager, input.issuer, input.user);
+        await manager.query(`INSERT INTO ftisu_sessions(id, token_hash, account_id, encrypted_tokens, expires_at)
+          VALUES($1,$2,$3,$4,now() + interval '7 days')`,
+        [randomUUID(), input.hash, account.id, input.encryptedTokens]);
+        await manager.getRepository(AccountOrmEntity).update(account.id, { lastLoginAt: new Date() });
+      });
+    } catch (error) {
+      if ((error as { code?: string }).code === '23505') throw identityConflict();
+      throw error;
+    }
+  }
+
+  /** The lock serializes refreshes across processes, not only within one Node instance. */
+  async withSession<T>(hash: string,
+    operation: (row: FtisuSessionRow, manager: EntityManager) => Promise<T>): Promise<T> {
+    const result = await this.dataSource.transaction(async (manager): Promise<{ value: T } | { error: ApiException }> => {
+      const [row] = await manager.query<FtisuSessionRow[]>(
+        'SELECT * FROM ftisu_sessions WHERE token_hash=$1 FOR UPDATE', [hash]);
+      if (!row || row.revoked_at || new Date(row.expires_at).getTime() <= Date.now()) {
+        return { error: sessionInvalid() };
+      }
+      try {
+        return { value: await operation(row, manager) };
+      } catch (error) {
+        if (error instanceof ApiException && ['FTISU_INVALID_TOKEN', 'FTISU_INVALID_GRANT',
+          'FTISU_INVALID_IDENTITY', 'FTISU_SESSION_INVALID', 'ACCOUNT_BANNED',
+          'FTISU_ACCOUNT_INACTIVE', 'FTISU_PASSWORD_CHANGE_REQUIRED'].includes(error.code)) {
+          await manager.query('UPDATE ftisu_sessions SET revoked_at=now() WHERE id=$1', [row.id]);
+          return { error };
+        }
+        throw error;
+      }
+    });
+    if ('error' in result) throw result.error;
+    return result.value;
+  }
+
+  async syncAccount(manager: EntityManager, issuer: string, user: FtisuUser): Promise<AccountOrmEntity> {
+    if (user.email_verified !== true || typeof user.email !== 'string' ||
+        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(user.email) || user.email.length > 254) {
+      throw new ApiException('FTISU_EMAIL_REQUIRED', 'Tài khoản FTISU cần email đã xác minh.', 403);
+    }
+    await manager.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [`${issuer}|${user.sub}`]);
+    const accounts = manager.getRepository(AccountOrmEntity);
+    let account = await accounts.findOneBy({ ftisuIssuer: issuer, ftisuSubject: user.sub });
+    const email = user.email.toLowerCase().trim();
+    const sameEmail = await accounts.findOneBy({ email });
+    if (sameEmail && sameEmail.id !== account?.id) throw identityConflict();
+    const roles = [...new Set((user.roles ?? []).filter(role => ['Admin', 'Staff', 'Lecturer', 'Student'].includes(role)))];
+    const [first = 'FTISU', ...rest] = (user.name?.trim() || 'FTISU User').split(/\s+/);
+    if (!account) {
+      account = accounts.create({ email, passwordHash: '!FTISU_EXTERNAL_ACCOUNT',
+        authProvider: 'ftisu', ftisuIssuer: issuer, ftisuSubject: user.sub });
+    }
+    if (isAccountBanned(account)) throw new ApiException('ACCOUNT_BANNED', 'This account is banned', 423);
+    Object.assign(account, { email, firstName: first.slice(0, 60), lastName: rest.join(' ').slice(0, 60),
+      ftisuRoles: roles, role: roles.includes('Admin') ? 'admin' : 'user' });
+    return accounts.save(account);
+  }
+
+  async revoke(hash: string): Promise<string | null> {
+    return this.dataSource.transaction(async manager => {
+      const [row] = await manager.query<FtisuSessionRow[]>(
+        'SELECT * FROM ftisu_sessions WHERE token_hash=$1 FOR UPDATE', [hash]);
+      if (!row) return null;
+      await manager.query('UPDATE ftisu_sessions SET revoked_at=now() WHERE id=$1', [row.id]);
+      return row.encrypted_tokens;
+    });
+  }
+}
+
+export function sessionInvalid(): ApiException {
+  return new ApiException('FTISU_SESSION_INVALID', 'Phiên FTISU đã hết hạn. Vui lòng đăng nhập lại.', 401);
+}
+function identityConflict(): ApiException {
+  return new ApiException('FTISU_ACCOUNT_LINK_REQUIRED',
+    'Email này đã thuộc tài khoản khác trên LaTeX Studio. Cần quản trị viên xác minh liên kết tài khoản.', 409);
+}

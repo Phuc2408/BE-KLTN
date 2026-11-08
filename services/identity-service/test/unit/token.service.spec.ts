@@ -25,6 +25,7 @@ describe('TokenService', () => {
       id: '68bd8cb5-ab3e-4a47-88ac-4879f16af23f',
       email: 'user@example.com',
       passwordHash: 'not-returned',
+      authProvider: 'local', ftisuIssuer: null, ftisuSubject: null, ftisuRoles: [],
       firstName: 'Test',
       lastName: 'User',
       role: 'user',

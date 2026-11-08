@@ -41,8 +41,8 @@ Rules and invariants:
 ## Conference academic-role extension
 
 FE implementation reviewed: 2026-10-30. This section records the policy already
-used by the FE/mock; conference endpoints and `User.academicRole` still need
-OpenAPI schemas and backend implementation. Existing project membership rules
+used by the FE/mock; conference endpoints still need OpenAPI schemas and backend
+implementation. `User.academicRole` is now supplied by FTISU profile mapping. Existing project membership rules
 above remain independent of conference roles.
 
 `role: user|admin` is the account role. Optional `academicRole: student|advisor`

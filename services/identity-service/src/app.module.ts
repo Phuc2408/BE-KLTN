@@ -9,6 +9,7 @@ import { AdminModule } from './modules/admin/admin.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { HealthModule } from './modules/health/health.module';
 import { UsersModule } from './modules/users/users.module';
+import { FtisuModule } from './modules/ftisu/ftisu.module';
 import { configuration, validateEnvironment } from './shared/config/environment';
 
 @Module({
@@ -42,6 +43,7 @@ import { configuration, validateEnvironment } from './shared/config/environment'
       }),
     }),
     AuthModule,
+    FtisuModule,
     UsersModule,
     AdminModule,
     HealthModule,

@@ -114,6 +114,7 @@ export class AuthRepository {
       const accounts = manager.getRepository(AccountOrmEntity);
       const account = await accounts.findOneBy({ id: current.accountId });
       if (!account) return { kind: 'invalid' };
+      if (account.authProvider === 'ftisu') return { kind: 'invalid' };
       if (isAccountBanned(account, input.now)) {
         await sessions.update(
           { accountId: account.id, revokedAt: IsNull() },
@@ -193,6 +194,8 @@ export class AuthRepository {
       if (!reset || reset.consumedAt || reset.expiresAt.getTime() <= input.now.getTime()) {
         return false;
       }
+
+      if ((await manager.getRepository(AccountOrmEntity).findOneBy({ id: reset.accountId }))?.authProvider === 'ftisu') return false;
 
       await manager.getRepository(AccountOrmEntity).update(reset.accountId, {
         passwordHash: input.passwordHash,

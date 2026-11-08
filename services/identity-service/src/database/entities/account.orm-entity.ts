@@ -20,6 +20,18 @@ export class AccountOrmEntity {
   @Column({ name: 'password_hash', type: 'text' })
   passwordHash!: string;
 
+  @Column({ name: 'auth_provider', type: 'varchar', length: 16, default: 'local' })
+  authProvider!: 'local' | 'ftisu';
+
+  @Column({ name: 'ftisu_issuer', type: 'text', nullable: true })
+  ftisuIssuer!: string | null;
+
+  @Column({ name: 'ftisu_subject', type: 'text', nullable: true })
+  ftisuSubject!: string | null;
+
+  @Column({ name: 'ftisu_roles', type: 'jsonb', default: () => "'[]'::jsonb" })
+  ftisuRoles!: string[];
+
   @Column({ name: 'first_name', length: 60 })
   firstName!: string;
 

@@ -12,6 +12,7 @@ services:
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?JWT_ACCESS_SECRET is required}
       JWT_ISSUER: ${JWT_ISSUER:?JWT_ISSUER is required}
       JWT_AUDIENCE: ${JWT_AUDIENCE:?JWT_AUDIENCE is required}
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?INTERNAL_API_TOKEN is required}
       IDENTITY_SERVICE_URL: http://identity-service:3001
       PROJECT_SERVICE_URL: http://project-service:3002
       COMPILE_SERVICE_URL: http://compile-api:3003
@@ -102,6 +103,14 @@ services:
       CORS_ORIGINS: ${CORS_ORIGINS:?CORS_ORIGINS is required}
       # Requests arrive through api-gateway, so the client address is one hop back.
       TRUST_PROXY_HOPS: 1
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:?INTERNAL_API_TOKEN is required}
+      FTISU_ENABLED: ${FTISU_ENABLED:-false}
+      FTISU_ISSUER: ${FTISU_ISSUER:-https://lms.ftisu.vn}
+      FTISU_CLIENT_ID: ${FTISU_CLIENT_ID:-}
+      FTISU_CLIENT_SECRET: ${FTISU_CLIENT_SECRET:-}
+      FTISU_REDIRECT_URI: ${FTISU_REDIRECT_URI:-http://localhost:5173/api/auth/ftisu/callback}
+      FTISU_TOKEN_ENCRYPTION_KEY: ${FTISU_TOKEN_ENCRYPTION_KEY:-}
+      FTISU_DIRECT_AUTH_ENABLED: ${FTISU_DIRECT_AUTH_ENABLED:-false}
     # No published port: only services on the backend network, such as
     # api-gateway, can reach it at http://identity-service:3001.
     depends_on:
