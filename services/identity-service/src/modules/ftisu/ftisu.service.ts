@@ -3,8 +3,8 @@ import { ConfigService } from '@nestjs/config';
 import { ApiException } from '../../shared/http/api-exception';
 import { TokenService } from '../auth/token.service';
 import { toPublicUser, type PublicUser } from '../users/users.service';
-import { FtisuProvider, type ProviderTokens } from './ftisu.provider';
-import { FtisuRepository, sessionInvalid } from './ftisu.repository';
+import { FtisuProvider, type FtisuUser, type ProviderTokens } from './ftisu.provider';
+import { FtisuRepository, invalidatesSession, sessionInvalid, type FtisuSessionRow } from './ftisu.repository';
 import { challenge, equalSecret, opaqueToken, safeNext, seal, tokenHash, unseal } from './ftisu.crypto';
 
 interface LoginTransaction { state: string; nonce: string; verifier: string; next: string; created: number }
@@ -60,40 +60,78 @@ export class FtisuService {
   async session(raw: string, forceRefresh = false, action?: 'me' | 'verify' | 'change-password', input: Record<string, unknown> = {}): Promise<FtisuSession> {
     this.provider.assertEnabled();
     if (!/^[A-Za-z0-9_-]{43}$/.test(raw)) throw sessionInvalid();
-    return this.repository.withSession<FtisuSession | { error: ApiException }>(tokenHash(raw), async (row, manager) => {
-      let stored = unseal<StoredTokens>(row.encrypted_tokens, this.provider.options.encryptionKey);
-      if (stored.expires <= Date.now() + 30_000 || (forceRefresh && stored.refreshed < Date.now() - 5_000)) {
-        try {
-          const refreshed = await this.provider.refresh(stored.refresh);
-          stored = this.storedTokens(refreshed, stored.sub);
-          await manager.query('UPDATE ftisu_sessions SET encrypted_tokens=$1 WHERE id=$2',
-            [seal(stored, this.provider.options.encryptionKey), row.id]);
-        } catch (error) {
-          // An interrupted refresh may already have consumed the upstream token.
-          // Commit local revocation; never retry that refresh token automatically.
-          await manager.query('UPDATE ftisu_sessions SET revoked_at=now() WHERE id=$1', [row.id]);
-          if (error instanceof ApiException) return { error };
-          return { error: sessionInvalid() };
-        }
+    const hash = tokenHash(raw);
+    for (let attempt = 0; attempt < 3; attempt++) {
+      let snapshot = await this.repository.readSession(hash);
+      let stored = unseal<StoredTokens>(snapshot.encrypted_tokens, this.provider.options.encryptionKey);
+      if (this.needsRefresh(stored, forceRefresh)) {
+        const refreshed = await this.repository.withSession<{ row: FtisuSessionRow } | { error: ApiException }>(hash, async (row, manager) => {
+          // Another process may already have rotated the token while we waited.
+          const current = unseal<StoredTokens>(row.encrypted_tokens, this.provider.options.encryptionKey);
+          if (!this.needsRefresh(current, forceRefresh)) return { row };
+          try {
+            const tokens = await this.provider.refresh(current.refresh);
+            row.encrypted_tokens = seal(this.storedTokens(tokens, current.sub), this.provider.options.encryptionKey);
+            await manager.query('UPDATE ftisu_sessions SET encrypted_tokens=$1 WHERE id=$2', [row.encrypted_tokens, row.id]);
+            return { row };
+          } catch (error) {
+            // An interrupted refresh may already have consumed the upstream token.
+            // Commit local revocation; never replay it automatically.
+            await manager.query('UPDATE ftisu_sessions SET revoked_at=now() WHERE id=$1', [row.id]);
+            return { error: error instanceof ApiException ? error : sessionInvalid() };
+          }
+        });
+        if ('error' in refreshed) throw refreshed.error;
+        snapshot = refreshed.row;
+        stored = unseal<StoredTokens>(snapshot.encrypted_tokens, this.provider.options.encryptionKey);
       }
-      const user = await this.provider.userinfo(stored.access);
-      if (user.sub !== stored.sub) throw sessionInvalid();
-      const account = await this.repository.syncAccount(manager, this.provider.options.issuer, user);
-      if (account.id !== row.account_id) throw sessionInvalid();
-      if (action) {
+      let user: FtisuUser;
+      try {
+        // No database transaction or session lock is held during userinfo.
+        user = await this.provider.userinfo(stored.access);
+        if (user.sub !== stored.sub) throw sessionInvalid();
+      } catch (error) {
+        if (invalidatesSession(error) && !await this.repository.revokeIfCurrent(hash, snapshot.encrypted_tokens)) {
+          // Refresh may have invalidated the old access token during userinfo.
+          // Retry using the new generation; a locally revoked session fails readSession.
+          continue;
+        }
+        throw error;
+      }
+      const resolved = await this.repository.withSession(hash, async (row, manager) => {
+        if (row.encrypted_tokens !== snapshot.encrypted_tokens) return null;
+        const account = await this.repository.syncAccount(manager, this.provider.options.issuer, user);
+        if (account.id !== row.account_id) throw sessionInvalid();
+        return { user: toPublicUser(account), accessToken: action ? undefined : await this.localTokens.issueAccessToken(account, row.id) };
+      });
+      if (!resolved) continue;
+      if (!action) return resolved;
+      let result: Record<string, unknown>;
+      try {
         const body = action === 'verify' ? { token: stored.access } : input;
-        const result = await this.provider.authRequest(action, body, action === 'verify' ? undefined : stored.access);
+        // Account API calls also run outside the session transaction. Never
+        // automatically replay a password change if a token rotates in flight.
+        result = await this.provider.authRequest(action, body, action === 'verify' ? undefined : stored.access);
+      } catch (error) {
+        if (invalidatesSession(error)) await this.repository.revokeIfCurrent(hash, snapshot.encrypted_tokens);
+        throw error;
+      }
+      return this.repository.withSession(hash, async (row, manager) => {
+        // Check local revocation/expiry/ban again after the remote operation.
+        const account = await this.repository.syncAccount(manager, this.provider.options.issuer, user);
+        if (account.id !== row.account_id) throw sessionInvalid();
         if (action === 'change-password') {
           // FTISU keeps the current upstream session and revokes all its other sessions.
           await manager.query('UPDATE ftisu_sessions SET revoked_at=now() WHERE account_id=$1 AND id<>$2', [account.id, row.id]);
         }
         return { result, user: toPublicUser(account) };
-      }
-      return { user: toPublicUser(account), accessToken: await this.localTokens.issueAccessToken(account, row.id) };
-    }).then(result => {
-      if ('error' in result) throw result.error;
-      return result;
-    });
+      });
+    }
+    throw new ApiException('DEPENDENCY_UNAVAILABLE', 'Phiên FTISU đang được cập nhật. Vui lòng thử lại.', 503);
+  }
+
+  private needsRefresh(stored: StoredTokens, force: boolean): boolean {
+    return stored.expires <= Date.now() + 30_000 || (force && stored.refreshed < Date.now() - 5_000);
   }
 
   async logout(raw: string): Promise<void> {

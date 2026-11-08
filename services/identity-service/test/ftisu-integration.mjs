@@ -30,6 +30,28 @@ const checks = [];
 const children = [];
 let issuer, base, frontendOrigin = 'http://localhost:5173';
 let failUserinfo = false;
+let userinfoHook;
+let accountHook;
+
+function gate(expected = 1, onlyAccess) {
+  let release, entered;
+  const paused = new Promise(resolve => { release = resolve; });
+  const ready = new Promise(resolve => { entered = resolve; });
+  let count = 0;
+  return { release, ready, hook: async access => {
+    if (onlyAccess && access !== onlyAccess) return;
+    if (++count >= expected) entered();
+    await paused;
+  } };
+}
+async function entered(gate) {
+  let timeout;
+  try {
+    await Promise.race([gate.ready, new Promise((_, reject) => {
+      timeout = setTimeout(() => reject(new Error('Requests serialized behind a provider call')), 4000);
+    })]);
+  } finally { clearTimeout(timeout); }
+}
 
 function json(response, status, body) {
   response.writeHead(status, { 'content-type': 'application/json' });
@@ -79,6 +101,7 @@ const fake = createServer(async (request, response) => {
     }
     const access = request.headers.authorization?.replace(/^Bearer /, '');
     if (url.pathname === '/api/v1/oauth/userinfo') {
+      if (userinfoHook) await userinfoHook(access);
       if (failUserinfo || !active.has(access)) return json(response, 401, { error: 'invalid_token' });
       return json(response, 200, user);
     }
@@ -87,9 +110,12 @@ const fake = createServer(async (request, response) => {
       return json(response, 200, {});
     }
     if (url.pathname === '/api/v1/auth/login') return json(response, 200, { success: true, data: await issue() });
-    if (url.pathname === '/api/v1/auth/me') return json(response, 200, { success: true, data: {
-      id: user.sub, email: user.email, full_name: user.name, roles: user.roles,
-    } });
+    if (url.pathname === '/api/v1/auth/me') {
+      if (accountHook) await accountHook();
+      return json(response, 200, { success: true, data: {
+        id: user.sub, email: user.email, full_name: user.name, roles: user.roles,
+      } });
+    }
     if (url.pathname === '/api/v1/auth/verify') return json(response, 200, { success: true,
       data: { active: active.has(form.token), status: active.has(form.token) ? 'valid' : 'revoked' } });
     if (url.pathname === '/api/v1/auth/register') {
@@ -178,12 +204,13 @@ try {
   childEnv.FRONTEND_URL = frontendOrigin;
   childEnv.CORS_ORIGINS = frontendOrigin;
   childEnv.FTISU_REDIRECT_URI = `${frontendOrigin}/api/auth/ftisu/callback`;
-  const identityPort = await freePort(), gatewayPort = await freePort();
+  const identityPort = await freePort();
   const identityCwd = `${root}/services/identity-service`, gatewayCwd = `${root}/services/api-gateway`;
   const migration = child(['node_modules/typeorm/cli.js', 'migration:run', '-d', 'dist/database/data-source.js'], identityCwd, childEnv);
   await new Promise((resolve, reject) => migration.once('exit', code => code === 0 ? resolve() : reject(new Error(migration.safeLog()))));
   const identity = child(['dist/main.js'], identityCwd, { ...childEnv, PORT: String(identityPort) });
   await waitReady(`http://127.0.0.1:${identityPort}/health`, identity);
+  const gatewayPort = await freePort();
   const gateway = child(['dist/main.js'], gatewayCwd, { ...childEnv, PORT: String(gatewayPort),
     IDENTITY_SERVICE_URL: `http://127.0.0.1:${identityPort}`, PROJECT_SERVICE_URL: 'http://127.0.0.1:3000',
     COMPILE_SERVICE_URL: 'http://127.0.0.1:3000', AI_SERVICE_URL: 'http://127.0.0.1:3000' });
@@ -214,6 +241,40 @@ try {
   const rows = await pool.query('SELECT id, encrypted_tokens FROM ftisu_sessions WHERE account_id=$1 AND revoked_at IS NULL ORDER BY created_at DESC', [session.body.data.id]);
   const stored = unseal(rows.rows[0].encrypted_tokens, encryptionKey);
   check('database stores provider credentials encrypted', !rows.rows[0].encrypted_tokens.includes(stored.refresh));
+  const parallel = gate(4);
+  userinfoHook = parallel.hook;
+  const simultaneous = Promise.all(Array.from({ length: 4 }, () => call('GET', '/api/users/profile')));
+  try {
+    await entered(parallel);
+    await pool.query('SELECT id FROM ftisu_sessions WHERE id=$1 FOR UPDATE NOWAIT', [rows.rows[0].id]);
+    check('ordinary requests reach userinfo concurrently without holding a session lock', true);
+  } finally { parallel.release(); userinfoHook = undefined; }
+  check('concurrent userinfo requests all succeed', (await simultaneous).every(result => result.status === 200));
+
+  const accountPause = gate();
+  accountHook = accountPause.hook;
+  const accountRequest = call('GET', '/api/auth/ftisu/me');
+  try {
+    await entered(accountPause);
+    await pool.query('SELECT id FROM ftisu_sessions WHERE id=$1 FOR UPDATE NOWAIT', [rows.rows[0].id]);
+    check('account API calls do not hold the session lock', true);
+  } finally { accountPause.release(); accountHook = undefined; }
+  check('account API returns after releasing the provider pause', (await accountRequest).status === 200);
+
+  const stale = gate(1, stored.access);
+  userinfoHook = stale.hook;
+  const staleRequest = call('GET', '/api/users/profile');
+  try {
+    await entered(stale);
+    stored.expires = 0;
+    await pool.query('UPDATE ftisu_sessions SET encrypted_tokens=$1 WHERE id=$2', [seal(stored, encryptionKey), rows.rows[0].id]);
+    check('a concurrent request can refresh while old userinfo is in flight', (await call('GET', '/api/users/profile')).status === 200);
+  } finally { stale.release(); userinfoHook = undefined; }
+  check('a stale token rejection retries without revoking the refreshed session',
+    (await staleRequest).status === 200 && (await call('GET', '/api/users/profile')).status === 200);
+
+  const current = await pool.query('SELECT encrypted_tokens FROM ftisu_sessions WHERE id=$1', [rows.rows[0].id]);
+  Object.assign(stored, unseal(current.rows[0].encrypted_tokens, encryptionKey));
   stored.expires = 0;
   await pool.query('UPDATE ftisu_sessions SET encrypted_tokens=$1 WHERE id=$2', [seal(stored, encryptionKey), rows.rows[0].id]);
   const before = counts.refresh;
@@ -235,6 +296,16 @@ try {
   check('invalid password form does not revoke a valid session',
     (await call('POST', '/api/auth/ftisu/change-password', { current_password: 'old', new_password: 'NewPassword123!', confirm_password: 'different' })).status === 400 &&
     (await call('GET', '/api/users/profile')).status === 200);
+  const localRevocation = gate();
+  userinfoHook = localRevocation.hook;
+  const inFlight = call('GET', '/api/users/profile');
+  try {
+    await entered(localRevocation);
+    await pool.query('UPDATE ftisu_sessions SET revoked_at=now() WHERE account_id=$1', [session.body.data.id]);
+  } finally { localRevocation.release(); userinfoHook = undefined; }
+  check('local revocation during userinfo prevents issuing an internal bearer', (await inFlight).status === 401);
+  check('locally revoked session remains rejected', (await call('GET', '/api/users/profile')).status === 401);
+  await oauth();
   failUserinfo = true;
   check('upstream session revocation fails closed', (await call('GET', '/api/users/profile')).status === 401);
   failUserinfo = false;
@@ -282,6 +353,7 @@ try {
       try {
         const context = await browser.newContext({ viewport: { width: 1600, height: 1000 } });
         const page = await context.newPage();
+        page.setDefaultTimeout(30_000);
         const errors = [];
         page.on('pageerror', error => errors.push(error.message));
         page.on('framenavigated', frame => {
@@ -314,6 +386,9 @@ try {
         await page.getByRole('heading', { name: 'Tài khoản FTISU', exact: true }).waitFor({ timeout: 30_000 });
         await page.getByRole('button', { name: 'Kiểm tra phiên FTISU', exact: true }).click();
         await page.getByText('Phiên FTISU đang hoạt động.', { exact: true }).waitFor();
+        const lmsLink = page.getByRole('link', { name: 'Mở FTISU LMS', exact: true });
+        await lmsLink.waitFor();
+        check('profile LMS link uses the configured test-provider URL', await lmsLink.getAttribute('href') === `${issuer}/dashboard`);
         await page.screenshot({ path: `${output}/browser-profile.png` });
         check('profile UI verifies the FTISU session', true);
         await page.goto(`${frontendOrigin}/dashboard`, { waitUntil: 'domcontentloaded' });
@@ -324,6 +399,29 @@ try {
         check('browser logout clears cookie and FTISU session hint',
           !loggedOut.cookies.some(cookie => cookie.name === 'ftisu_session') &&
           !loggedOut.origins.flatMap(origin => origin.localStorage).some(entry => entry.name === 'auth_provider'));
+        await page.goto(`${frontendOrigin}/auth/login?next=${encodeURIComponent(`/editor/${projectId}`)}`, { waitUntil: 'domcontentloaded' });
+        const direct = page.getByRole('link', { name: 'Đăng nhập / đăng ký FTISU trực tiếp', exact: true });
+        await direct.waitFor();
+        check('direct-login link preserves the requested editor destination', new URL(await direct.getAttribute('href'), frontendOrigin).searchParams.get('next') === `/editor/${projectId}`);
+        await direct.click();
+        await page.getByLabel(/^Email FTISU/).fill(user.email);
+        await page.getByLabel(/^Mật khẩu/).fill('test');
+        await page.getByRole('button', { name: 'Đăng nhập FTISU', exact: true }).click();
+        await page.waitForURL(`**/editor/${projectId}`, { timeout: 30_000, waitUntil: 'domcontentloaded' });
+        check('direct FTISU login returns to the editor instead of the dashboard', true);
+
+        const unsafeContext = await browser.newContext();
+        try {
+          const unsafePage = await unsafeContext.newPage();
+          unsafePage.setDefaultTimeout(30_000);
+          await unsafePage.goto(`${frontendOrigin}/auth/ftisu/direct?next=${encodeURIComponent('//evil.example')}`, { waitUntil: 'domcontentloaded' });
+          await unsafePage.getByLabel(/^Email FTISU/).fill(user.email);
+          await unsafePage.getByLabel(/^Mật khẩu/).fill('test');
+          await unsafePage.getByRole('button', { name: 'Đăng nhập FTISU', exact: true }).click();
+          await unsafePage.waitForURL(`${frontendOrigin}/dashboard`, { timeout: 30_000, waitUntil: 'domcontentloaded' });
+          check('direct FTISU login rejects an external next destination', true);
+          await unsafeContext.request.post(`${frontendOrigin}/api/auth/ftisu/logout`, { headers: { origin: frontendOrigin } });
+        } finally { await unsafeContext.close(); }
         check('browser has no JavaScript page errors', errors.length === 0);
       } catch (error) {
         const pages = browser.contexts().flatMap(context => context.pages());

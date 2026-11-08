@@ -120,6 +120,14 @@ export function configureGateway(app: NestExpressApplication): void {
     if (!route.proxy) {
       return sendError(res, 503, 'DEPENDENCY_UNAVAILABLE', 'A backend service is unavailable');
     }
+    // Only the FTISU identity endpoints need browser cookies. Other services
+    // authenticate with the bearer resolved above and must never see this secret.
+    if (!startsWith('/api/auth/ftisu')(req.path)) {
+      const cookies = (req.headers.cookie ?? '').split(';').map(cookie => cookie.trim())
+        .filter(cookie => cookie && !/^ftisu_(session|oauth)\s*=/.test(cookie));
+      if (cookies.length) req.headers.cookie = cookies.join('; ');
+      else delete req.headers.cookie;
+    }
     await route.proxy(req, res, next);
   });
 }

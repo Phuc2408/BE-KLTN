@@ -73,7 +73,16 @@ not replace existing account IDs, projects or local password hashes.
    private identity endpoint. Identity checks upstream userinfo and local account
    status, refreshes expiring tokens under a PostgreSQL row lock, synchronizes
    roles, then issues a server-to-server local bearer for existing services.
+   Gateway removes FTISU cookies before proxying to non-FTISU endpoints; only
+   identity's `/api/auth/ftisu/*` endpoints receive those browser cookies.
    No upstream or local bearer is returned to the browser for FTISU sign-in.
+
+Ordinary token reads and upstream userinfo/account API calls hold no database
+transaction or session lock. Only refresh rotation holds the session row lock
+across a remote call, preventing multiple processes from consuming the same
+refresh token. Short local transactions recheck revocation/expiry/ban before
+returning a profile or issuing a bearer. A stale access-token failure cannot
+revoke a newer token generation; authentication retries against that generation.
 
 No positive userinfo cache is used: remote session revocation and role changes
 are checked on each protected cookie request. This costs additional FTISU calls
@@ -113,12 +122,14 @@ if LMS administrators should have different privileges in LaTeX Studio.
 | Revoke/logout | `POST /auth/ftisu/logout`, existing logout buttons |
 | FTISU `/auth/me` | `GET /auth/ftisu/me` |
 | Confidential introspection | `GET /auth/ftisu/verify`, profile page |
-| FTISU password recovery | Forgot-password page, select FTISU LMS |
-| Password reset token | `/auth/ftisu/reset-password?token=...`; normally follow FTISU's own email link |
-| Change password | FTISU account section on profile page |
-| Direct login/student registration | `/auth/ftisu/direct`, only when explicitly enabled |
+| FTISU password recovery | Forgot-password UI; `POST /auth/ftisu/forgot-password` |
+| Password reset | FE page `/auth/ftisu/reset-password?token=...`; API `POST /auth/ftisu/reset-password` with `{ token, new_password, confirm_password }` |
+| Change password | Profile UI; `POST /auth/ftisu/change-password` |
+| Direct login/student registration | FE page `/auth/ftisu/direct`; APIs `POST /auth/ftisu/login` and `POST /auth/ftisu/register`, only when explicitly enabled |
 
-Paths above are relative to `/api` except frontend page paths.
+API paths above are relative to `/api`; FE page paths are relative to the website
+origin. There is no `/api/auth/ftisu/direct` API. Normally use the password reset
+link supplied in FTISU's own email.
 The optional direct-login/register mode requires **both** the application's
 `FTISU_DIRECT_AUTH_ENABLED=true` and corresponding permission granted by FTISU.
 Registration may still be closed or await email verification/administrative approval.
