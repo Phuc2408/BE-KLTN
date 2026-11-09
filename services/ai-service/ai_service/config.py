@@ -25,7 +25,8 @@ class Settings:
                 raise ValueError(f"{name} is required")
             return value
 
-        package = Path(__file__).resolve().parents[3] / "demo_package"
+        service_directory = Path(__file__).resolve().parent.parent
+        package = service_directory.parent.parent / "demo_package"
         settings = cls(
             jwt_secret=required("JWT_ACCESS_SECRET"),
             jwt_issuer=required("JWT_ISSUER"),
