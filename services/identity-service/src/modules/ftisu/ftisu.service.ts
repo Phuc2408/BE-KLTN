@@ -65,21 +65,26 @@ export class FtisuService {
       let snapshot = await this.repository.readSession(hash);
       let stored = unseal<StoredTokens>(snapshot.encrypted_tokens, this.provider.options.encryptionKey);
       if (this.needsRefresh(stored, forceRefresh)) {
-        const refreshed = await this.repository.withSession<{ row: FtisuSessionRow } | { error: ApiException }>(hash, async (row, manager) => {
+        const refreshed = await this.repository.withRefreshLock<{ row: FtisuSessionRow } | { error: ApiException }>(hash, async (row, manager) => {
           // Another process may already have rotated the token while we waited.
           const current = unseal<StoredTokens>(row.encrypted_tokens, this.provider.options.encryptionKey);
           if (!this.needsRefresh(current, forceRefresh)) return { row };
+          let tokens: ProviderTokens;
           try {
-            const tokens = await this.provider.refresh(current.refresh);
-            row.encrypted_tokens = seal(this.storedTokens(tokens, current.sub), this.provider.options.encryptionKey);
-            await manager.query('UPDATE ftisu_sessions SET encrypted_tokens=$1 WHERE id=$2', [row.encrypted_tokens, row.id]);
-            return { row };
+            tokens = await this.provider.refresh(current.refresh);
           } catch (error) {
             // An interrupted refresh may already have consumed the upstream token.
             // Commit local revocation; never replay it automatically.
             await manager.query('UPDATE ftisu_sessions SET revoked_at=now() WHERE id=$1', [row.id]);
             return { error: error instanceof ApiException ? error : sessionInvalid() };
           }
+          const encrypted = seal(this.storedTokens(tokens, current.sub), this.provider.options.encryptionKey);
+          if (!await this.repository.replaceTokens(manager, row, encrypted)) {
+            // Revoked or expired during the provider call: discard the new tokens upstream too.
+            await this.provider.revoke(tokens.refresh_token).catch(() => undefined);
+            return { error: sessionInvalid() };
+          }
+          return { row: { ...row, encrypted_tokens: encrypted } };
         });
         if ('error' in refreshed) throw refreshed.error;
         snapshot = refreshed.row;

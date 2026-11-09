@@ -32,6 +32,7 @@ let issuer, base, frontendOrigin = 'http://localhost:5173';
 let failUserinfo = false;
 let userinfoHook;
 let accountHook;
+let refreshHook;
 let omitRefreshToken = false;
 
 function gate(expected = 1, onlyAccess) {
@@ -96,6 +97,7 @@ const fake = createServer(async (request, response) => {
         }
         counts.exchange++; return json(response, 200, await issue(stored.nonce));
       }
+      if (refreshHook) await refreshHook();
       const old = refreshes.get(form.refresh_token); refreshes.delete(form.refresh_token);
       if (!old) return json(response, 400, { error: 'invalid_grant' });
       active.delete(old); counts.refresh++;
@@ -311,6 +313,23 @@ try {
   const afterOmitted = await pool.query('SELECT encrypted_tokens FROM ftisu_sessions WHERE id=$1', [sessionId]);
   check('the current refresh token is kept when the provider omits a replacement',
     unseal(afterOmitted.rows[0].encrypted_tokens, encryptionKey).refresh === kept.refresh);
+
+  const refreshPause = gate();
+  refreshHook = refreshPause.hook;
+  await rewriteTokens(sessionId, { expires: 0 });
+  const refreshing = call('GET', '/api/users/profile');
+  let unlocked = false;
+  try {
+    await entered(refreshPause);
+    // NOWAIT fails at once if the in-flight refresh holds either row.
+    await pool.query('SELECT id FROM ftisu_sessions WHERE id=$1 FOR UPDATE NOWAIT', [sessionId]);
+    await pool.query('SELECT id FROM accounts WHERE id=$1 FOR UPDATE NOWAIT', [accountId]);
+    unlocked = true;
+  } catch { /* Reported by the check below, after the paused request finishes. */ }
+  finally { refreshPause.release(); refreshHook = undefined; }
+  const refreshedProfile = await refreshing;
+  check('token refresh holds no session or account row lock during the provider call', unlocked);
+  check('the paused refresh completes', refreshedProfile.status === 200);
 
   check('change-password adapter', (await call('POST', '/api/auth/ftisu/change-password', { current_password: 'old', new_password: 'NewPassword123!', confirm_password: 'NewPassword123!' })).status === 200);
   check('forgot-password adapter', (await call('POST', '/api/auth/ftisu/forgot-password', { email: user.email })).status === 200);

@@ -51,7 +51,7 @@ export class FtisuRepository {
     return rows.length > 0;
   }
 
-  /** Use only for refresh rotation and short local checks/writes, never userinfo/account API calls. */
+  /** Short local checks and writes only, never a provider call. */
   async withSession<T>(hash: string,
     operation: (row: FtisuSessionRow, manager: EntityManager) => Promise<T>): Promise<T> {
     const result = await this.dataSource.transaction(async (manager): Promise<{ value: T } | { error: ApiException }> => {
@@ -72,6 +72,32 @@ export class FtisuRepository {
     });
     if ('error' in result) throw result.error;
     return result.value;
+  }
+
+  /**
+   * Serializes token refresh for one session, so only one process spends its
+   * single-use refresh token. Holds an advisory lock but no row lock: other
+   * requests, logout and admin bans proceed while the provider call is in flight.
+   */
+  async withRefreshLock<T>(hash: string,
+    operation: (row: FtisuSessionRow, manager: EntityManager) => Promise<T>): Promise<T> {
+    return this.dataSource.transaction(async manager => {
+      await manager.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [`ftisu-refresh|${hash}`]);
+      const [row] = await manager.query<FtisuSessionRow[]>(
+        'SELECT * FROM ftisu_sessions WHERE token_hash=$1', [hash]);
+      if (!row || row.revoked_at || new Date(row.expires_at).getTime() <= Date.now()) throw sessionInvalid();
+      return operation(row, manager);
+    });
+  }
+
+  /** Stores refreshed tokens unless the session was revoked or expired meanwhile. */
+  async replaceTokens(manager: EntityManager, row: FtisuSessionRow, encryptedTokens: string): Promise<boolean> {
+    const rows = await manager.query<{ id: string }[]>(
+      `WITH replaced AS (
+         UPDATE ftisu_sessions SET encrypted_tokens=$1
+         WHERE id=$2 AND encrypted_tokens=$3 AND revoked_at IS NULL AND expires_at > now() RETURNING id
+       ) SELECT id FROM replaced`, [encryptedTokens, row.id, row.encrypted_tokens]);
+    return rows.length > 0;
   }
 
   async syncAccount(manager: EntityManager, issuer: string, user: FtisuUser): Promise<AccountOrmEntity> {
