@@ -1,0 +1,13 @@
+# Local override: MinIO no longer publishes images, so build the pinned releases
+# from official source (see minio-from-source/Dockerfile). Use together with compose.yaml:
+#   docker compose --env-file deploy/local/.env -f deploy/local/compose.yaml -f deploy/local/compose.minio-source.yaml up -d --build
+services:
+  minio:
+    image: kltn-local/minio:RELEASE.2025-07-23T15-54-02Z
+    build:
+      context: ./minio-from-source
+
+  minio-init:
+    image: kltn-local/minio:RELEASE.2025-07-23T15-54-02Z
+    build:
+      context: ./minio-from-source
