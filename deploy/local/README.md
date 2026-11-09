@@ -1,26 +1,117 @@
-# Local infrastructure
+# Local stack
 
-This Compose stack provides development-only infrastructure and runnable
-application services as they are implemented. It currently includes the NestJS
-API gateway, identity service, project service, and compile service (API and
-worker), plus the internal Python AI service.
+This Docker Compose stack runs the whole backend for development: the API
+gateway, the identity, project, compile (API and worker) and AI services, and
+PostgreSQL, MongoDB, Redis, MinIO and Mailpit. The frontend and the smoke tests
+reach it only through the gateway at `http://localhost:3000/api`.
+
+Run every command below in PowerShell from the repository root.
 
 ## Requirements
 
-- Docker Desktop with Docker Compose v2
-- At least 4 GB of memory for infrastructure, plus several GB for the AI model
+- Docker Desktop with Docker Compose v2.
+- Node.js, to check the configuration and run the smoke tests.
+- Disk: the images take about 14 GB, or about 23 GB with the CUDA AI image.
+  TeX Live alone is over 9 GB, so the first build takes a while.
+- Memory: give Docker Desktop at least 8 GB. The idle stack uses about 1 GB
+  with the AI model on a GPU. On CPU the model adds at least its 1.7 GB of
+  weights, and the compile worker can use up to 4 GiB while compiling.
+- The AI model bundle, `demo_package`. It is not in Git: ask the repository
+  owner for it.
+- Optional: an NVIDIA GPU for the AI service.
 
-## Start
+## First run
 
-From the repository root:
+1. Create the local environment file. Its development defaults work as they are.
+
+   ```powershell
+   Copy-Item deploy/local/.env.example deploy/local/.env
+   node deploy/local/validate-config.mjs
+   ```
+
+2. Extract `demo_package` to the repository root, so that
+   `demo_package/model/aprime_deberta` and `demo_package/calibration` exist.
+   Git ignores this folder. To keep the bundle elsewhere, set
+   `AI_MODEL_HOST_DIR` and `AI_CALIBRATION_HOST_DIR` in `deploy/local/.env` to
+   those two folders; relative paths resolve from `deploy/local`.
+
+3. Build and start the stack, with the AI service on CPU:
+
+   ```powershell
+   docker compose --env-file deploy/local/.env -f deploy/local/compose.yaml up -d --build
+   ```
+
+   With an NVIDIA GPU, add `compose.gpu.yaml`:
+
+   ```powershell
+   docker compose --env-file deploy/local/.env -f deploy/local/compose.yaml -f deploy/local/compose.gpu.yaml up -d --build
+   ```
+
+   Once you use the GPU file, pass it on every later `up`. Without it, Compose
+   rebuilds the AI image for CPU and recreates its container without the GPU.
+
+4. [Check that the stack works](#check-that-the-stack-works).
+
+FTISU sign-in is off by default (`FTISU_ENABLED=false`). To turn it on, see
+[FTISU integration](../../docs/integrations/ftisu.md).
+
+### Without the AI bundle
+
+No other service depends on the AI service. Start the others by name; Compose
+also starts PostgreSQL, Redis and MinIO for them:
 
 ```powershell
-node deploy/local/validate-config.mjs
-Copy-Item deploy/local/.env.example deploy/local/.env
-docker compose --env-file deploy/local/.env -f deploy/local/compose.yaml config
-docker compose --env-file deploy/local/.env -f deploy/local/compose.yaml up -d
-docker compose --env-file deploy/local/.env -f deploy/local/compose.yaml ps
+docker compose --env-file deploy/local/.env -f deploy/local/compose.yaml up -d --build api-gateway identity-service project-service compile-api compile-worker mailpit
 ```
+
+AI routes then answer `503 DEPENDENCY_UNAVAILABLE`.
+
+## Check that the stack works
+
+```powershell
+docker compose --env-file deploy/local/.env -f deploy/local/compose.yaml ps
+curl.exe http://localhost:3000/health
+curl.exe http://localhost:3000/api/users/profile
+```
+
+- `ps` shows every container as `(healthy)`, except `minio-init`, which shows
+  `Exited (0)` once it has created the buckets.
+- `/health` returns `{"status":"ok"}`.
+- `/api/users/profile` returns `AUTH_ACCESS_TOKEN_INVALID`: the request went
+  through the gateway to the identity service.
+
+The smoke tests exercise the services end to end through the gateway. They sign
+in new accounts, so wait a minute between runs to stay under the sign-in rate
+limit.
+
+```powershell
+cd services/identity-service
+npm ci
+$env:IDENTITY_BASE_URL = "http://localhost:3000/api"
+npm run test:smoke
+
+cd ../project-service
+npm ci
+npm run test:smoke
+```
+
+## Everyday commands
+
+Add `-f deploy/local/compose.gpu.yaml` after `compose.yaml` if you use the GPU.
+
+```powershell
+# After pulling or changing code: rebuild the images that changed and recreate their containers.
+# Without --build, the containers keep running the previous images.
+docker compose --env-file deploy/local/.env -f deploy/local/compose.yaml up -d --build
+
+# Recent logs of a service that is unhealthy or restarting
+docker compose --env-file deploy/local/.env -f deploy/local/compose.yaml logs --tail 50 identity-service
+
+# Stop the stack and keep its data
+docker compose --env-file deploy/local/.env -f deploy/local/compose.yaml down
+```
+
+To erase the data as well, see [Persistence and reset](#persistence-and-reset).
 
 ## Local endpoints
 

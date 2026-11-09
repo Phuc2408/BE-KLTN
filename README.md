@@ -17,10 +17,11 @@ delivery operations for later phases. The internal AI service implements RIVF
 text/file detection; other research capabilities return `503 DEPENDENCY_UNAVAILABLE`.
 Services communicate through contracts and never read another service's database.
 
-## Local infrastructure
+## Run locally
 
-See [deploy/local/README.md](deploy/local/README.md) to run PostgreSQL, MongoDB,
-Redis, MinIO, and Mailpit with Docker Compose.
+See [deploy/local/README.md](deploy/local/README.md) to build and run the whole
+backend with Docker Compose: the five services, PostgreSQL, MongoDB, Redis, MinIO
+and Mailpit.
 
 [`services/identity-service`](services/identity-service) implements
 authentication, refresh sessions, password reset, profiles, admin controls, and
@@ -35,7 +36,8 @@ compile jobs and PDFs after the configured retention period.
 
 [`services/ai-service`](services/ai-service) runs the A-prime/RIVF detector behind
 the gateway. It exposes no host port in Compose; model assets are mounted
-read-only from `demo_package`. The FE uses the detector contract in real mode;
+read-only from `demo_package`, a bundle that is not in Git (ask the repository
+owner for it). The FE uses the detector contract in real mode;
 full mock mode remains explicit.
 
 The frontend talks only to [`services/api-gateway`](services/api-gateway) at
