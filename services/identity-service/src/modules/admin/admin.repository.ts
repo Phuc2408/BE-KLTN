@@ -336,10 +336,15 @@ export class AdminRepository {
     const result = await manager
       .getRepository(RefreshSessionOrmEntity)
       .update({ accountId, revokedAt: IsNull() }, { revokedAt: now });
-    if ((await manager.getRepository(AccountOrmEntity).findOneBy({ id: accountId }))?.authProvider === 'ftisu') {
-      await manager.query('UPDATE ftisu_sessions SET revoked_at=$1 WHERE account_id=$2 AND revoked_at IS NULL', [now, accountId]);
-    }
-    return result.affected ?? 0;
+    // Local accounts have no FTISU sessions, so this is a no-op for them.
+    const ftisu = await manager.query<{ id: string }[]>(
+      `WITH revoked AS (
+         UPDATE ftisu_sessions SET revoked_at = $1
+         WHERE account_id = $2 AND revoked_at IS NULL RETURNING id
+       ) SELECT id FROM revoked`,
+      [now, accountId],
+    );
+    return (result.affected ?? 0) + ftisu.length;
   }
 
   /**

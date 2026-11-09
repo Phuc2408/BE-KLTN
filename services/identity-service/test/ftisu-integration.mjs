@@ -355,6 +355,14 @@ try {
   const synced = await pool.query('SELECT role FROM accounts WHERE id=$1', [accountId]);
   check('an account action does not overwrite identity synced by a newer refresh', synced.rows[0].role === 'user');
 
+  user.roles = ['Admin'];
+  const revokedAll = await call('POST', `/api/admin/users/${accountId}/revoke-sessions`, {});
+  const audit = await pool.query(`SELECT detail->>'sessionsRevoked' AS revoked FROM audit_events
+    WHERE target_account_id=$1 AND event_type='SessionsRevoked' ORDER BY created_at DESC LIMIT 1`, [accountId]);
+  check('admin session revocation counts FTISU sessions', revokedAll.status === 200 && Number(audit.rows[0]?.revoked) >= 1);
+  check('revoked FTISU session is rejected', (await call('GET', '/api/users/profile')).status === 401);
+  user.roles = ['Student'];
+
   await oauth();
   // A role change makes the next sync write the account row, the case that can
   // meet an admin ban holding that row.
