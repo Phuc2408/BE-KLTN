@@ -17,4 +17,5 @@ COPY --from=build /app/dist ./dist
 COPY migrations ./migrations
 USER node
 EXPOSE 3001
-CMD ["sh", "-c", "npm run migration:run:prod && node dist/main.js"]
+# exec replaces the shell, so node is PID 1 and receives SIGTERM from `docker stop`.
+CMD ["sh", "-c", "npm run migration:run:prod && exec node dist/main.js"]
