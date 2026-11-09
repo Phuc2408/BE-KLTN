@@ -62,7 +62,9 @@ their core flows.
 - Each service owns its manifest/lockfile, migrations, tests, Dockerfile,
   `.env.example`, and README.
 - NestJS services use `controller → service → repository` within a module;
-  see [ADR 0001](../adr/0001-flat-nestjs-module-layout.md).
+  see [ADR 0001](../adr/0001-flat-nestjs-module-layout.md). Every route
+  declares request and response DTOs, one class per file in the module's
+  `dto/` folder; see [ADR 0003](../adr/0003-request-response-dtos.md).
 - `compile-service` uses a flat Go `internal` package layout; see
   [ADR 0002](../adr/0002-compile-service.md).
 - `api-gateway` is the only browser entry point. Services are internal in

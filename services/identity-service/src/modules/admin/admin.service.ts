@@ -6,17 +6,19 @@ import {
   type AccountRole,
   type AccountStatus,
 } from '../../database/entities/account.orm-entity';
+import type { EmptyResponseDto } from '../../shared/dto/empty-response.dto';
 import { ApiException } from '../../shared/http/api-exception';
 import type { ClientContext } from '../../shared/http/client-context';
 import { isUuid } from '../../shared/validation';
 import { TokenService } from '../auth/token.service';
-import {
-  AdminRepository,
-  type AccountStatistics,
-  type AdminAuditAction,
-  type AuditEntry,
-} from './admin.repository';
+import { AdminRepository, type AuditEntry } from './admin.repository';
 import { decodeAuditCursor, encodeAuditCursor } from './audit-cursor';
+import type { AdminAuditLogDto } from './dto/admin-audit-log.dto';
+import type { AdminAuditLogsResponseDto } from './dto/admin-audit-logs-response.dto';
+import type { AdminStatsDto } from './dto/admin-stats.dto';
+import type { AdminUserDto } from './dto/admin-user.dto';
+import type { AdminUsersResponseDto } from './dto/admin-users-response.dto';
+import type { PasswordResetResponseDto } from './dto/password-reset-response.dto';
 
 /**
  * `GET /admin/users` is unpaginated in the contract. The cap keeps a growing
@@ -26,32 +28,6 @@ const MAX_LISTED_ACCOUNTS = 200;
 
 const UNKNOWN_NAME = 'Deleted account';
 const UNKNOWN_EMAIL = 'unknown@invalid';
-
-interface AdminUserView {
-  id: string;
-  firstName: string;
-  lastName: string;
-  email: string;
-  role: AccountRole;
-  status: AccountStatus;
-  createdAt: string;
-  lastLoginAt?: string;
-  bannedAt?: string;
-  bannedUntil?: string;
-  banReason?: string;
-}
-
-interface AdminAuditLogView {
-  id: string;
-  action: AdminAuditAction;
-  actorName: string;
-  actorEmail: string;
-  targetUserId: string;
-  targetName: string;
-  targetEmail: string;
-  detail?: string;
-  createdAt: string;
-}
 
 export interface SetAccountStatusInput {
   status: AccountStatus;
@@ -67,7 +43,7 @@ export class AdminService {
     private readonly config: ConfigService,
   ) {}
 
-  async statistics(): Promise<AccountStatistics> {
+  async statistics(): Promise<AdminStatsDto> {
     return this.repository.statistics(new Date());
   }
 
@@ -75,7 +51,7 @@ export class AdminService {
     search?: string;
     status?: AccountStatus;
     role?: AccountRole;
-  }): Promise<{ users: AdminUserView[] }> {
+  }): Promise<AdminUsersResponseDto> {
     const now = new Date();
     const accounts = await this.repository.listAccounts(
       { ...filter, limit: MAX_LISTED_ACCOUNTS },
@@ -89,7 +65,7 @@ export class AdminService {
     userId: string,
     input: SetAccountStatusInput,
     context: ClientContext,
-  ): Promise<Record<string, never>> {
+  ): Promise<EmptyResponseDto> {
     const now = new Date();
     const banning = input.status === 'banned';
     const bannedUntil = parseBannedUntil(input.bannedUntil, banning, now);
@@ -121,7 +97,7 @@ export class AdminService {
     actor: AccountOrmEntity,
     userId: string,
     context: ClientContext,
-  ): Promise<{ sentTo: string; expiresAt: string; resetUrl?: string }> {
+  ): Promise<PasswordResetResponseDto> {
     const now = new Date();
     const token = this.tokens.generateOpaqueToken(32);
     const expiresAt = this.tokens.passwordResetExpiresAt(now);
@@ -152,7 +128,7 @@ export class AdminService {
     actor: AccountOrmEntity,
     userId: string,
     context: ClientContext,
-  ): Promise<Record<string, never>> {
+  ): Promise<EmptyResponseDto> {
     const result = await this.repository.revokeAllSessions({
       targetId: this.assertKnownId(userId),
       actor,
@@ -167,7 +143,7 @@ export class AdminService {
   async listAuditLogs(input: {
     limit: number;
     cursor?: string;
-  }): Promise<{ logs: AdminAuditLogView[]; nextCursor?: string }> {
+  }): Promise<AdminAuditLogsResponseDto> {
     const cursor = input.cursor === undefined ? null : decodeAuditCursor(input.cursor);
     if (input.cursor !== undefined && cursor === null) {
       throw new ApiException(
@@ -223,7 +199,7 @@ function userNotFound(): ApiException {
   return new ApiException('USER_NOT_FOUND', 'Account does not exist', HttpStatus.NOT_FOUND);
 }
 
-function toAdminUser(account: AccountOrmEntity, now: Date): AdminUserView {
+function toAdminUser(account: AccountOrmEntity, now: Date): AdminUserDto {
   const banned = isAccountBanned(account, now);
   return {
     id: account.id,
@@ -240,7 +216,7 @@ function toAdminUser(account: AccountOrmEntity, now: Date): AdminUserView {
   };
 }
 
-function toAuditLog(entry: AuditEntry): AdminAuditLogView {
+function toAuditLog(entry: AuditEntry): AdminAuditLogDto {
   const detail = formatDetail(entry.detail);
   return {
     id: entry.id,

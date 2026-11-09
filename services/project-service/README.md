@@ -124,11 +124,20 @@ In Compose the service publishes no port; call it through the gateway at
 ```text
 src/
 ├── main.ts
-├── app.module.ts            # database provider and health check
+├── app.module.ts            # database provider; imports the feature modules
 ├── database/data-source.ts  # shared by the app and the migration CLI
-├── modules/projects/        # controller -> service -> repository
-└── shared/                  # environment and error responses
+├── modules/
+│   ├── projects/            # projects, roles (interfaces/), asset storage
+│   ├── files/               # project tree, text files, assets
+│   ├── sharing/             # members and invitations
+│   ├── internal/            # compile/AI API behind X-Internal-Token
+│   └── health/
+└── shared/                  # auth guard, environment, errors, validation, shared DTOs
 ```
+
+Each feature module follows `controller -> service -> repository`, with one
+request or response DTO class per file in its `dto/` folder; see
+[ADR 0003](../../docs/adr/0003-request-response-dtos.md).
 
 Repositories use plain SQL; schema changes go in `migrations/`.
 

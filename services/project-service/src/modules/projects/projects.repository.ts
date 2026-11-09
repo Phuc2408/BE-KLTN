@@ -1,27 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { DataSource, type EntityManager } from 'typeorm';
-import type { CurrentUser } from './access-token.guard';
-
-export type ProjectRole = 'owner' | 'editor' | 'viewer';
-export type ProjectStatus = 'active' | 'archived' | 'trashed';
-
-/** A project as seen by one member, with that member's role. */
-export interface ProjectRow {
-  id: string;
-  title: string;
-  status: ProjectStatus;
-  rootNodeId: string;
-  mainNodeId: string | null;
-  createdAt: Date;
-  updatedAt: Date;
-  role: ProjectRole;
-  ownerName: string;
-  /** Newest job that produced a PDF; kept when a later build fails. */
-  lastPdfJobId: string | null;
-  /** Error of the newest finished job, or null when it succeeded. */
-  lastCompileError: string | null;
-}
+import type { AuthenticatedUser } from '../../shared/auth/current-user.decorator';
+import type { ProjectRow, ProjectStatus } from './interfaces/project.interface';
 
 export interface CompileResult {
   jobId: string;
@@ -87,7 +68,7 @@ export class ProjectsRepository {
   }
 
   /** Creates the project, its owner membership, the root node, and a main file. */
-  create(owner: CurrentUser, title: string, mainContent: string): Promise<string> {
+  create(owner: AuthenticatedUser, title: string, mainContent: string): Promise<string> {
     return this.dataSource.transaction(async (manager) => {
       const [project] = await manager.query<{ id: string }[]>(
         'INSERT INTO projects (title) VALUES ($1) RETURNING id',
@@ -117,7 +98,7 @@ export class ProjectsRepository {
    */
   clone(
     sourceId: string,
-    owner: CurrentUser,
+    owner: AuthenticatedUser,
     title: string,
     mainNodeId: string | null,
   ): Promise<{ projectId: string; assetCopies: { from: string; to: string }[] }> {
@@ -247,7 +228,7 @@ export class ProjectsRepository {
 async function addOwner(
   manager: EntityManager,
   projectId: string,
-  owner: CurrentUser,
+  owner: AuthenticatedUser,
 ): Promise<void> {
   await manager.query(
     `INSERT INTO project_members (project_id, user_id, role, name, email)

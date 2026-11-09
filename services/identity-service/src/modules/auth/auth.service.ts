@@ -4,7 +4,12 @@ import { ConfigService } from '@nestjs/config';
 import { AccountOrmEntity, isAccountBanned } from '../../database/entities/account.orm-entity';
 import { ApiException } from '../../shared/http/api-exception';
 import type { ClientContext } from '../../shared/http/client-context';
+import type { MessageResponseDto } from '../../shared/dto/message-response.dto';
 import { AuthRepository } from './auth.repository';
+import type { LoginResponseDto } from './dto/login-response.dto';
+import type { RefreshResponseDto } from './dto/refresh-response.dto';
+import type { RegisterRequestDto } from './dto/register-request.dto';
+import type { RegisterResponseDto } from './dto/register-response.dto';
 import { PasswordHasher } from './password-hasher';
 import { TokenService } from './token.service';
 
@@ -17,11 +22,7 @@ export class AuthService {
     private readonly config: ConfigService,
   ) {}
 
-  async register(input: {
-    fullName: string;
-    email: string;
-    password: string;
-  }): Promise<{ success: true; message: string; userId: string }> {
+  async register(input: RegisterRequestDto): Promise<RegisterResponseDto> {
     const { firstName, lastName } = splitFullName(input.fullName);
     const account = await this.repository.createAccount({
       email: input.email.trim().toLowerCase(),
@@ -39,19 +40,13 @@ export class AuthService {
     return { success: true, message: 'Account created', userId: account.id };
   }
 
-  async login(
-    email: string,
-    password: string,
-    context: ClientContext,
-  ): Promise<{
-    success: true;
-    message: string;
-    accessToken: string;
-    refreshToken: string;
-    userId: string;
-  }> {
+  async login(email: string, password: string, context: ClientContext): Promise<LoginResponseDto> {
     const account = await this.repository.findAccountByEmail(email.trim().toLowerCase());
-    if (!account || account.authProvider === 'ftisu' || !(await this.passwordHasher.verify(password, account.passwordHash))) {
+    if (
+      !account ||
+      account.authProvider === 'ftisu' ||
+      !(await this.passwordHasher.verify(password, account.passwordHash))
+    ) {
       throw new ApiException(
         'AUTH_INVALID_CREDENTIALS',
         'Email or password is incorrect',
@@ -82,10 +77,7 @@ export class AuthService {
     };
   }
 
-  async refresh(
-    currentRefreshToken: string,
-    context: ClientContext,
-  ): Promise<{ accessToken: string; refreshToken: string }> {
+  async refresh(currentRefreshToken: string, context: ClientContext): Promise<RefreshResponseDto> {
     const now = new Date();
     const refreshToken = this.tokens.generateOpaqueToken();
     const result = await this.repository.rotateRefreshSession({
@@ -138,10 +130,7 @@ export class AuthService {
     }
   }
 
-  async forgotPassword(
-    email: string,
-    context: ClientContext,
-  ): Promise<{ success: true; message: string; resetUrl?: string }> {
+  async forgotPassword(email: string, context: ClientContext): Promise<MessageResponseDto> {
     const message = 'If that email exists, password reset instructions have been created';
     const account = await this.repository.findAccountByEmail(email.trim().toLowerCase());
     if (!account || account.authProvider === 'ftisu') return { success: true, message };
@@ -172,7 +161,7 @@ export class AuthService {
     token: string,
     password: string,
     context: ClientContext,
-  ): Promise<{ success: true; message: string }> {
+  ): Promise<MessageResponseDto> {
     const consumed = await this.repository.consumePasswordReset({
       tokenHash: this.tokens.hashOpaqueToken(token),
       passwordHash: await this.passwordHasher.hash(password),

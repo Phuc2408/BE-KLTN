@@ -1,23 +1,19 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
+import type { AuthenticatedUser } from '../../shared/auth/current-user.decorator';
+import type { EmptyResponseDto } from '../../shared/dto/empty-response.dto';
 import { ApiException } from '../../shared/http';
-import type { CurrentUser } from './access-token.guard';
+import { isUuid } from '../../shared/validation';
 import { AssetStorage } from './asset-storage';
-import type { ListProjectsQueryDto } from './projects.dto';
-import {
-  ProjectsRepository,
-  type ProjectRole,
-  type ProjectRow,
-  type ProjectStatus,
-} from './projects.repository';
-
-type Empty = Record<string, never>;
+import type { CreateProjectResponseDto } from './dto/create-project-response.dto';
+import type { ListProjectsQueryDto } from './dto/list-projects-query.dto';
+import type { ProjectDetailDto } from './dto/project-detail.dto';
+import type { ProjectListResponseDto } from './dto/project-list-response.dto';
+import type { ProjectRole, ProjectRow, ProjectStatus } from './interfaces/project.interface';
+import { ProjectsRepository } from './projects.repository';
 
 export const ANY_ROLE: ProjectRole[] = ['owner', 'editor', 'viewer'];
 export const EDITORS: ProjectRole[] = ['owner', 'editor'];
 export const OWNER: ProjectRole[] = ['owner'];
-
-export const UUID_PATTERN =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 @Injectable()
 export class ProjectsService {
@@ -26,7 +22,7 @@ export class ProjectsService {
     private readonly storage: AssetStorage,
   ) {}
 
-  async list(userId: string, query: ListProjectsQueryDto): Promise<{ projects: unknown[] }> {
+  async list(userId: string, query: ListProjectsQueryDto): Promise<ProjectListResponseDto> {
     const rows = await this.repository.listForMember(userId, {
       status: query.view === 'archived' || query.view === 'trashed' ? query.view : undefined,
       sharedOnly: query.view === 'shared',
@@ -46,12 +42,12 @@ export class ProjectsService {
     };
   }
 
-  async create(user: CurrentUser, name: string): Promise<{ projectId: string }> {
+  async create(user: AuthenticatedUser, name: string): Promise<CreateProjectResponseDto> {
     const projectId = await this.repository.create(user, name, defaultMainFile(name));
     return { projectId };
   }
 
-  async get(projectId: string, userId: string): Promise<unknown> {
+  async get(projectId: string, userId: string): Promise<ProjectDetailDto> {
     const project = await this.requireRole(projectId, userId, ANY_ROLE);
     return {
       id: project.id,
@@ -65,7 +61,7 @@ export class ProjectsService {
     };
   }
 
-  async delete(projectId: string, userId: string): Promise<Empty> {
+  async delete(projectId: string, userId: string): Promise<EmptyResponseDto> {
     await this.requireRole(projectId, userId, OWNER);
     const assetIds = await this.repository.assetIds(projectId);
     await this.repository.delete(projectId);
@@ -73,19 +69,23 @@ export class ProjectsService {
     return {};
   }
 
-  async rename(projectId: string, userId: string, title: string): Promise<Empty> {
+  async rename(projectId: string, userId: string, title: string): Promise<EmptyResponseDto> {
     await this.requireEditable(projectId, userId, OWNER);
     await this.repository.rename(projectId, title);
     return {};
   }
 
-  async setStatus(projectId: string, userId: string, status: ProjectStatus): Promise<Empty> {
+  async setStatus(
+    projectId: string,
+    userId: string,
+    status: ProjectStatus,
+  ): Promise<EmptyResponseDto> {
     await this.requireRole(projectId, userId, OWNER);
     await this.repository.setStatus(projectId, status);
     return {};
   }
 
-  async clone(projectId: string, user: CurrentUser): Promise<{ projectId: string }> {
+  async clone(projectId: string, user: AuthenticatedUser): Promise<CreateProjectResponseDto> {
     const source = await this.requireRole(projectId, user.id, ANY_ROLE);
     const clone = await this.repository.clone(
       source.id,
@@ -104,11 +104,9 @@ export class ProjectsService {
     return { projectId: clone.projectId };
   }
 
-  async setMainEntry(projectId: string, userId: string, nodeId: string): Promise<Empty> {
+  async setMainEntry(projectId: string, userId: string, nodeId: string): Promise<EmptyResponseDto> {
     await this.requireEditable(projectId, userId, EDITORS);
-    const node = UUID_PATTERN.test(nodeId)
-      ? await this.repository.findNode(projectId, nodeId)
-      : null;
+    const node = isUuid(nodeId) ? await this.repository.findNode(projectId, nodeId) : null;
     if (node?.type !== 'file' || !node.name.toLowerCase().endsWith('.tex')) {
       throw new ApiException(
         'INVALID_MAIN_ENTRY',
@@ -125,7 +123,7 @@ export class ProjectsService {
    * so the response never reveals whether someone else's project exists.
    */
   async requireRole(projectId: string, userId: string, roles: ProjectRole[]): Promise<ProjectRow> {
-    const project = UUID_PATTERN.test(projectId)
+    const project = isUuid(projectId)
       ? await this.repository.findForMember(projectId, userId)
       : null;
     if (!project || !roles.includes(project.role)) {

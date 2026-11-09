@@ -12,7 +12,8 @@ export interface FtisuConfig {
 }
 
 export function ftisuConfiguration(env: Record<string, unknown>): FtisuConfig {
-  const text = (key: string, fallback = ''): string => typeof env[key] === 'string' ? env[key].trim() : fallback;
+  const text = (key: string, fallback = ''): string =>
+    typeof env[key] === 'string' ? env[key].trim() : fallback;
   const flag = (key: string): boolean => {
     const value = text(key, 'false');
     if (!['true', 'false'].includes(value)) throw new Error(`${key} must be true or false`);
@@ -41,14 +42,21 @@ export function ftisuConfiguration(env: Record<string, unknown>): FtisuConfig {
     for (const value of [config.issuer, config.frontendUrl, config.redirectUri]) {
       const url = new URL(value);
       const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
-      if (url.username || url.password || url.hash ||
-          (url.protocol !== 'https:' && !(url.protocol === 'http:' && local && config.nodeEnv !== 'production'))) {
+      if (
+        url.username ||
+        url.password ||
+        url.hash ||
+        (url.protocol !== 'https:' &&
+          !(url.protocol === 'http:' && local && config.nodeEnv !== 'production'))
+      ) {
         throw new Error('FTISU URLs require HTTPS (HTTP loopback is development-only)');
       }
     }
-    if (new URL(config.redirectUri).origin !== new URL(frontendUrl).origin ||
-        new URL(config.redirectUri).pathname !== '/api/auth/ftisu/callback' ||
-        new URL(config.redirectUri).search) {
+    if (
+      new URL(config.redirectUri).origin !== new URL(frontendUrl).origin ||
+      new URL(config.redirectUri).pathname !== '/api/auth/ftisu/callback' ||
+      new URL(config.redirectUri).search
+    ) {
       throw new Error('FTISU_REDIRECT_URI must be FRONTEND_URL + /api/auth/ftisu/callback');
     }
     if (new URL(config.issuer).pathname !== '/' || new URL(config.issuer).search) {
