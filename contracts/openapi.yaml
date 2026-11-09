@@ -77,7 +77,7 @@ paths:
       tags: [FTISU]
       operationId: refreshFtisuSession
       security: [{ftisuCookie: []}]
-      description: Requires the frontend Origin. Provider refresh is serialized with a database row lock; no tokens enter browser storage.
+      description: Requires the frontend Origin. Provider refresh is serialized per session with a PostgreSQL advisory lock and holds no row lock during the provider call, so other requests, logout and admin bans are not blocked by it; no tokens enter browser storage.
       responses:
         '200': {$ref: '#/components/responses/FtisuSession'}
         '401': {$ref: '#/components/responses/Unauthorized'}
