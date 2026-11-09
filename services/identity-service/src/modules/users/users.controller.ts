@@ -2,7 +2,7 @@ import { Body, Controller, Get, Patch, UseGuards } from '@nestjs/common';
 import type { AccountOrmEntity } from '../../database/entities/account.orm-entity';
 import { CurrentAccount } from '../auth/decorators/current-account.decorator';
 import { AccessTokenGuard } from '../auth/guards/access-token.guard';
-import { UpdateProfileRequestDto } from './dto/update-profile.dto';
+import { UpdateProfileRequestDto } from './dto/update-profile-request.dto';
 import { UsersService } from './users.service';
 import { ApiException } from '../../shared/http/api-exception';
 

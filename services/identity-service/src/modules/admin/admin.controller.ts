@@ -16,11 +16,9 @@ import { clientContext, type ContextualRequest } from '../../shared/http/client-
 import { CurrentAccount } from '../auth/decorators/current-account.decorator';
 import { AccessTokenGuard } from '../auth/guards/access-token.guard';
 import { AdminService } from './admin.service';
-import {
-  ListAdminUsersQueryDto,
-  ListAuditLogsQueryDto,
-  SetAccountStatusRequestDto,
-} from './dto/admin.dto';
+import { ListAdminUsersQueryDto } from './dto/list-admin-users-query.dto';
+import { ListAuditLogsQueryDto } from './dto/list-audit-logs-query.dto';
+import { SetAccountStatusRequestDto } from './dto/set-account-status-request.dto';
 import { AdminGuard } from './guards/admin.guard';
 
 const DEFAULT_AUDIT_LOG_LIMIT = 50;

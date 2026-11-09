@@ -3,13 +3,11 @@ import type { AccountOrmEntity } from '../../database/entities/account.orm-entit
 import { clientContext, type ContextualRequest } from '../../shared/http/client-context';
 import { AuthService } from './auth.service';
 import { CurrentAccount } from './decorators/current-account.decorator';
-import {
-  ForgotPasswordRequestDto,
-  LoginRequestDto,
-  RefreshRequestDto,
-  RegisterRequestDto,
-  ResetPasswordRequestDto,
-} from './dto/auth.dto';
+import { ForgotPasswordRequestDto } from './dto/forgot-password-request.dto';
+import { LoginRequestDto } from './dto/login-request.dto';
+import { RefreshRequestDto } from './dto/refresh-request.dto';
+import { RegisterRequestDto } from './dto/register-request.dto';
+import { ResetPasswordRequestDto } from './dto/reset-password-request.dto';
 import { AccessTokenGuard } from './guards/access-token.guard';
 
 @Controller('auth')
