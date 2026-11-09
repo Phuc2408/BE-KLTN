@@ -2,14 +2,15 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ApiException } from '../../shared/http/api-exception';
 import { TokenService } from '../auth/token.service';
-import { toPublicUser, type PublicUser } from '../users/users.service';
+import type { UserDto } from '../users/dto/user.dto';
+import { toUserDto } from '../users/users.service';
 import { FtisuProvider, type FtisuUser, type ProviderTokens } from './ftisu.provider';
 import { FtisuRepository, invalidatesSession, sessionInvalid, type FtisuSessionRow } from './ftisu.repository';
 import { challenge, equalSecret, opaqueToken, safeNext, seal, tokenHash, unseal } from './ftisu.crypto';
 
 interface LoginTransaction { state: string; nonce: string; verifier: string; next: string; created: number }
 interface StoredTokens { access: string; refresh: string; expires: number; refreshed: number; sub: string }
-export interface FtisuSession { user: PublicUser; accessToken?: string; result?: Record<string, unknown> }
+export interface FtisuSession { user: UserDto; accessToken?: string; result?: Record<string, unknown> }
 export interface FtisuStatus { enabled: boolean; directAuthEnabled: boolean; issuer: string; redirectUri: string; accountUrl: string }
 
 @Injectable()
@@ -107,7 +108,7 @@ export class FtisuService {
         if (row.encrypted_tokens !== snapshot.encrypted_tokens) return null;
         const account = await this.repository.syncAccount(manager, this.provider.options.issuer, user);
         if (account.id !== row.account_id) throw sessionInvalid();
-        return { user: toPublicUser(account), accessToken: action ? undefined : await this.localTokens.issueAccessToken(account, row.id) };
+        return { user: toUserDto(account), accessToken: action ? undefined : await this.localTokens.issueAccessToken(account, row.id) };
       });
       if (!resolved) continue;
       if (!action) return resolved;
@@ -133,7 +134,7 @@ export class FtisuService {
           // FTISU keeps the current upstream session and revokes all its other sessions.
           await manager.query('UPDATE ftisu_sessions SET revoked_at=now() WHERE account_id=$1 AND id<>$2', [account.id, row.id]);
         }
-        return { result, user: toPublicUser(account) };
+        return { result, user: toUserDto(account) };
       });
     }
     throw new ApiException('DEPENDENCY_UNAVAILABLE', 'Phiên FTISU đang được cập nhật. Vui lòng thử lại.', 503);

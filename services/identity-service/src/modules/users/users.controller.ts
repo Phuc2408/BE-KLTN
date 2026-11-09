@@ -3,6 +3,7 @@ import type { AccountOrmEntity } from '../../database/entities/account.orm-entit
 import { CurrentAccount } from '../auth/decorators/current-account.decorator';
 import { AccessTokenGuard } from '../auth/guards/access-token.guard';
 import { UpdateProfileRequestDto } from './dto/update-profile-request.dto';
+import type { UserProfileResponseDto } from './dto/user-profile-response.dto';
 import { UsersService } from './users.service';
 import { ApiException } from '../../shared/http/api-exception';
 
@@ -12,7 +13,7 @@ export class UsersController {
   constructor(private readonly usersService: UsersService) {}
 
   @Get('profile')
-  profile(@CurrentAccount() account: AccountOrmEntity): unknown {
+  profile(@CurrentAccount() account: AccountOrmEntity): UserProfileResponseDto {
     return this.usersService.profile(account);
   }
 
@@ -20,7 +21,7 @@ export class UsersController {
   async updateProfile(
     @CurrentAccount() account: AccountOrmEntity,
     @Body() input: UpdateProfileRequestDto,
-  ): Promise<unknown> {
+  ): Promise<UserProfileResponseDto> {
     if (account.authProvider === 'ftisu') {
       throw new ApiException('FTISU_PROFILE_MANAGED', 'Thông tin tài khoản này được quản lý tại FTISU LMS.', 409);
     }

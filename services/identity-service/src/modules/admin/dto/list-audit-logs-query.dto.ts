@@ -7,7 +7,7 @@ export class ListAuditLogsQueryDto {
   @IsInt()
   @Min(1)
   @Max(200)
-  limit?: number;
+  limit: number = 50;
 
   @IsOptional()
   @IsString()

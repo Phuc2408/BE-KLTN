@@ -1,42 +1,33 @@
 import { Injectable } from '@nestjs/common';
-import type { AccountOrmEntity, AccountRole } from '../../database/entities/account.orm-entity';
+import type { AccountOrmEntity } from '../../database/entities/account.orm-entity';
+import type { UserDto } from './dto/user.dto';
+import type { UserProfileResponseDto } from './dto/user-profile-response.dto';
 import { UsersRepository } from './users.repository';
-
-/** Snake case is the shape the existing frontend consumes; see contracts `User`. */
-export interface PublicUser {
-  id: string;
-  first_name: string;
-  last_name: string;
-  email: string;
-  role: AccountRole;
-  authProvider?: 'local' | 'ftisu';
-  academicRole?: 'student' | 'advisor';
-  ftisuRoles?: string[];
-}
 
 @Injectable()
 export class UsersService {
   constructor(private readonly repository: UsersRepository) {}
 
-  profile(account: AccountOrmEntity): { success: true; message: string; data: PublicUser } {
-    return { success: true, message: 'Profile retrieved', data: toPublicUser(account) };
+  profile(account: AccountOrmEntity): UserProfileResponseDto {
+    return { success: true, message: 'Profile retrieved', data: toUserDto(account) };
   }
 
   async updateProfile(
     accountId: string,
     firstName: string,
     lastName: string,
-  ): Promise<{ success: true; message: string; data: PublicUser }> {
+  ): Promise<UserProfileResponseDto> {
     const account = await this.repository.updateProfile(
       accountId,
       firstName.trim(),
       lastName.trim(),
     );
-    return { success: true, message: 'Profile updated', data: toPublicUser(account) };
+    return { success: true, message: 'Profile updated', data: toUserDto(account) };
   }
 }
 
-export function toPublicUser(account: AccountOrmEntity): PublicUser {
+/** Shared with `FtisuService`, which returns the same profile for FTISU sessions. */
+export function toUserDto(account: AccountOrmEntity): UserDto {
   return {
     id: account.id,
     first_name: account.firstName,
