@@ -51,10 +51,21 @@ export class FtisuRepository {
     return rows.length > 0;
   }
 
-  /** Short local checks and writes only, never a provider call. */
+  /**
+   * Short local checks and writes only, never a provider call. Takes its locks in
+   * the order every writer uses: FTISU identity, then account, then session rows.
+   * An admin ban locks the account before revoking its sessions, so locking the
+   * session first here would let the two deadlock.
+   */
   async withSession<T>(hash: string,
     operation: (row: FtisuSessionRow, manager: EntityManager) => Promise<T>): Promise<T> {
     const result = await this.dataSource.transaction(async (manager): Promise<{ value: T } | { error: ApiException }> => {
+      const [owner] = await manager.query<{ account_id: string; ftisu_issuer: string; ftisu_subject: string }[]>(
+        `SELECT s.account_id, a.ftisu_issuer, a.ftisu_subject FROM ftisu_sessions s
+         JOIN accounts a ON a.id = s.account_id WHERE s.token_hash=$1`, [hash]);
+      if (!owner) return { error: sessionInvalid() };
+      await lockIdentity(manager, owner.ftisu_issuer, owner.ftisu_subject);
+      await manager.query('SELECT id FROM accounts WHERE id=$1 FOR UPDATE', [owner.account_id]);
       const [row] = await manager.query<FtisuSessionRow[]>(
         'SELECT * FROM ftisu_sessions WHERE token_hash=$1 FOR UPDATE', [hash]);
       if (!row || row.revoked_at || new Date(row.expires_at).getTime() <= Date.now()) {
@@ -105,7 +116,7 @@ export class FtisuRepository {
         !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(user.email) || user.email.length > 254) {
       throw new ApiException('FTISU_EMAIL_REQUIRED', 'Tài khoản FTISU cần email đã xác minh.', 403);
     }
-    await manager.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [`${issuer}|${user.sub}`]);
+    await lockIdentity(manager, issuer, user.sub);
     const accounts = manager.getRepository(AccountOrmEntity);
     let account = await accounts.findOneBy({ ftisuIssuer: issuer, ftisuSubject: user.sub });
     const email = user.email.toLowerCase().trim();
@@ -132,6 +143,11 @@ export class FtisuRepository {
       return row.encrypted_tokens;
     });
   }
+}
+
+/** Serializes work on one FTISU identity; re-entrant within a transaction. */
+async function lockIdentity(manager: EntityManager, issuer: string, subject: string): Promise<void> {
+  await manager.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [`${issuer}|${subject}`]);
 }
 
 export function sessionInvalid(): ApiException {

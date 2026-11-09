@@ -234,9 +234,11 @@ export class AdminRepository {
 
   async revokeAllSessions(command: AdminActionCommand): Promise<SessionRevocationResult> {
     return this.dataSource.transaction(async (manager) => {
-      const account = await manager
-        .getRepository(AccountOrmEntity)
-        .findOneBy({ id: command.targetId });
+      // Account before sessions, the order FTISU session checks also lock in.
+      const account = await manager.getRepository(AccountOrmEntity).findOne({
+        where: { id: command.targetId },
+        lock: { mode: 'pessimistic_write' },
+      });
       if (!account) return { kind: 'unknownAccount' };
 
       const sessionsRevoked = await this.revokeSessions(manager, account.id, command.now);

@@ -205,6 +205,15 @@ async function rewriteTokens(sessionId, changes) {
   await pool.query('UPDATE ftisu_sessions SET encrypted_tokens=$1 WHERE id=$2', [seal(tokens, encryptionKey), sessionId]);
   return tokens;
 }
+async function waitForLockWaiter() {
+  for (let attempt = 0; attempt < 80; attempt++) {
+    const { rows } = await pool.query(`SELECT count(*)::int AS waiting FROM pg_stat_activity
+      WHERE datname = current_database() AND wait_event_type = 'Lock' AND pid <> pg_backend_pid()`);
+    if (rows[0].waiting > 0) return;
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  throw new Error('No request waited for the held account lock');
+}
 async function oauth(next = '/dashboard') {
   const start = await call('GET', `/api/auth/ftisu/start?next=${encodeURIComponent(next)}`);
   assert.equal(start.status, 302);
@@ -331,6 +340,27 @@ try {
   check('token refresh holds no session or account row lock during the provider call', unlocked);
   check('the paused refresh completes', refreshedProfile.status === 200);
 
+  await oauth();
+  // A role change makes the next sync write the account row, the case that can
+  // meet an admin ban holding that row.
+  user.roles = ['Lecturer'];
+  const ban = await pool.connect();
+  let raced, banError;
+  try {
+    // Same order as an admin ban: the account row first, then its sessions.
+    await ban.query('BEGIN');
+    await ban.query('SELECT id FROM accounts WHERE id=$1 FOR UPDATE', [accountId]);
+    raced = call('GET', '/api/users/profile');
+    await waitForLockWaiter();
+    await ban.query('UPDATE ftisu_sessions SET revoked_at=now() WHERE account_id=$1 AND revoked_at IS NULL', [accountId]);
+    await ban.query('COMMIT');
+  } catch (error) {
+    banError = error;
+    await ban.query('ROLLBACK').catch(() => undefined);
+  } finally { ban.release(); user.roles = ['Student']; }
+  const racedProfile = raced ? await raced : undefined;
+  check('an admin ban racing an FTISU request completes without deadlock', !banError && racedProfile?.status === 401);
+  await oauth();
   check('change-password adapter', (await call('POST', '/api/auth/ftisu/change-password', { current_password: 'old', new_password: 'NewPassword123!', confirm_password: 'NewPassword123!' })).status === 200);
   check('forgot-password adapter', (await call('POST', '/api/auth/ftisu/forgot-password', { email: user.email })).status === 200);
   check('reset-password adapter', (await call('POST', '/api/auth/ftisu/reset-password', { token: 'test-reset', new_password: 'NewPassword123!', confirm_password: 'NewPassword123!' })).status === 200);
