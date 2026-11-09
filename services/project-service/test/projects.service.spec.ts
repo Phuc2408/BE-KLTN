@@ -175,4 +175,13 @@ describe('ProjectsService', () => {
       expect.stringContaining('\\title{R\\&{}D 100\\%{}}'),
     );
   });
+
+  it('sets up Vietnamese letters in the default main file before the title', async () => {
+    const { service, repository } = setup(null);
+    await service.create(USER, 'Tài liệu chưa đặt tên');
+    const [, , content] = repository.create.mock.calls[0] as [CurrentUser, string, string];
+    expect(content).toContain('\\title{Tài liệu chưa đặt tên}');
+    expect(content.indexOf('\\usepackage[T5]{fontenc}')).toBeGreaterThan(-1);
+    expect(content.indexOf('\\usepackage[T5]{fontenc}')).toBeLessThan(content.indexOf('\\begin{document}'));
+  });
 });
