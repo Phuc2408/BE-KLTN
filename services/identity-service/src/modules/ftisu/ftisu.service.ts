@@ -4,6 +4,13 @@ import { ApiException } from '../../shared/http/api-exception';
 import { TokenService } from '../auth/token.service';
 import type { UserDto } from '../users/dto/user.dto';
 import { toUserDto } from '../users/users.service';
+import type { FtisuCallbackQueryDto } from './dto/ftisu-callback-query.dto';
+import type { FtisuChangePasswordRequestDto } from './dto/ftisu-change-password-request.dto';
+import type { FtisuConfigurationDto } from './dto/ftisu-configuration.dto';
+import type { FtisuForgotPasswordRequestDto } from './dto/ftisu-forgot-password-request.dto';
+import type { FtisuLoginRequestDto } from './dto/ftisu-login-request.dto';
+import type { FtisuRegisterRequestDto } from './dto/ftisu-register-request.dto';
+import type { FtisuResetPasswordRequestDto } from './dto/ftisu-reset-password-request.dto';
 import { FtisuProvider, type FtisuUser, type ProviderTokens } from './ftisu.provider';
 import {
   FtisuRepository,
@@ -40,13 +47,6 @@ export interface FtisuSession {
   accessToken?: string;
   result?: Record<string, unknown>;
 }
-export interface FtisuStatus {
-  enabled: boolean;
-  directAuthEnabled: boolean;
-  issuer: string;
-  redirectUri: string;
-  accountUrl: string;
-}
 
 @Injectable()
 export class FtisuService {
@@ -57,7 +57,7 @@ export class FtisuService {
     private readonly config: ConfigService,
   ) {}
 
-  status(): FtisuStatus {
+  status(): FtisuConfigurationDto {
     return {
       enabled: this.provider.options.enabled,
       directAuthEnabled: this.provider.options.enabled && this.provider.options.directAuth,
@@ -88,7 +88,7 @@ export class FtisuService {
   }
 
   async callback(
-    query: Record<string, unknown>,
+    query: FtisuCallbackQueryDto,
     cookie: string,
   ): Promise<{ session: string; next: string }> {
     this.provider.assertEnabled();
@@ -133,8 +133,11 @@ export class FtisuService {
     return { session: await this.createSession(tokens, sub), next: transaction.next };
   }
 
-  async login(input: Record<string, unknown>): Promise<string> {
-    const tokens = await this.provider.directLogin(validateFields(input, ['email', 'password']));
+  async login(input: FtisuLoginRequestDto): Promise<string> {
+    const tokens = await this.provider.directLogin({
+      email: input.email,
+      password: input.password,
+    });
     const user = await this.provider.userinfo(tokens.access_token);
     return this.createSession(tokens, user.sub);
   }
@@ -297,49 +300,39 @@ export class FtisuService {
       throw new ApiException('INTERNAL_API_FORBIDDEN', 'Internal request required', 403);
   }
 
-  async passwordAction(
-    action: 'register' | 'forgot-password' | 'reset-password',
-    input: Record<string, unknown>,
-  ): Promise<Record<string, unknown>> {
-    const fields =
-      action === 'register'
-        ? [
-            'student_code',
-            'email_kind',
-            'personal_email',
-            'full_name',
-            'password',
-            'confirm_password',
-          ]
-        : action === 'forgot-password'
-          ? ['email']
-          : ['token', 'new_password', 'confirm_password'];
-    const required =
-      action === 'register' ? fields.filter((key) => key !== 'personal_email') : fields;
-    const values = validateFields(input, required, action === 'register' ? ['personal_email'] : []);
-    if (action === 'register') {
-      if (
-        !['UIT', 'PERSONAL'].includes(values.email_kind) ||
-        (values.email_kind === 'PERSONAL' && !values.personal_email) ||
-        values.password !== values.confirm_password ||
-        values.password.length < 8
-      ) {
-        throw invalidInput();
-      }
-    }
-    if (
-      action === 'reset-password' &&
-      (values.new_password !== values.confirm_password || values.new_password.length < 8)
-    )
-      throw invalidInput();
-    return this.provider.authRequest(action, values);
+  /** Field names are FTISU's; `personal_email` is dropped by JSON when absent. */
+  async register(input: FtisuRegisterRequestDto): Promise<void> {
+    if (input.password !== input.confirm_password) throw invalidInput();
+    await this.provider.authRequest('register', {
+      student_code: input.student_code,
+      email_kind: input.email_kind,
+      personal_email: input.personal_email,
+      full_name: input.full_name,
+      password: input.password,
+      confirm_password: input.confirm_password,
+    });
   }
 
-  async changePassword(raw: string, input: Record<string, unknown>): Promise<void> {
-    const values = validateFields(input, ['current_password', 'new_password', 'confirm_password']);
-    if (values.new_password !== values.confirm_password || values.new_password.length < 8)
-      throw invalidInput();
-    await this.session(raw, false, 'change-password', values);
+  async forgotPassword(input: FtisuForgotPasswordRequestDto): Promise<void> {
+    await this.provider.authRequest('forgot-password', { email: input.email });
+  }
+
+  async resetPassword(input: FtisuResetPasswordRequestDto): Promise<void> {
+    if (input.new_password !== input.confirm_password) throw invalidInput();
+    await this.provider.authRequest('reset-password', {
+      token: input.token,
+      new_password: input.new_password,
+      confirm_password: input.confirm_password,
+    });
+  }
+
+  async changePassword(raw: string, input: FtisuChangePasswordRequestDto): Promise<void> {
+    if (input.new_password !== input.confirm_password) throw invalidInput();
+    await this.session(raw, false, 'change-password', {
+      current_password: input.current_password,
+      new_password: input.new_password,
+      confirm_password: input.confirm_password,
+    });
   }
 
   private async createSession(tokens: ProviderTokens, sub: string): Promise<string> {
@@ -372,25 +365,7 @@ export class FtisuService {
   }
 }
 
-function validateFields(
-  input: unknown,
-  required: string[],
-  optional: string[] = [],
-): Record<string, string> {
-  if (!input || typeof input !== 'object' || Array.isArray(input)) throw invalidInput();
-  const record = input as Record<string, unknown>;
-  if (
-    required.some(
-      (key) => typeof record[key] !== 'string' || !record[key] || record[key].length > 4096,
-    )
-  )
-    throw invalidInput();
-  return Object.fromEntries(
-    [...required, ...optional]
-      .filter((key) => typeof record[key] === 'string' && record[key].length <= 4096)
-      .map((key) => [key, record[key] as string]),
-  );
-}
+/** Field formats are checked by the request DTOs; this covers the cross-field rule. */
 function invalidInput(): ApiException {
   return new ApiException('VALIDATION_FAILED', 'Thông tin yêu cầu FTISU chưa hợp lệ.', 400);
 }

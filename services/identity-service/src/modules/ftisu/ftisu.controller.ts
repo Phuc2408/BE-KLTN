@@ -1,26 +1,43 @@
 import { Body, Controller, Get, HttpCode, Post, Query, Req, Res } from '@nestjs/common';
 import type { Request, Response } from 'express';
+import type { MessageResponseDto } from '../../shared/dto/message-response.dto';
 import { ApiException } from '../../shared/http/api-exception';
+import type { UserProfileResponseDto } from '../users/dto/user-profile-response.dto';
+import {
+  FTISU_ACCOUNT_FIELDS,
+  type FtisuAccountResponseDto,
+} from './dto/ftisu-account-response.dto';
+import type { FtisuCallbackQueryDto } from './dto/ftisu-callback-query.dto';
+import { FtisuChangePasswordRequestDto } from './dto/ftisu-change-password-request.dto';
+import type { FtisuConfigurationDto } from './dto/ftisu-configuration.dto';
+import { FtisuForgotPasswordRequestDto } from './dto/ftisu-forgot-password-request.dto';
+import { FtisuLoginRequestDto } from './dto/ftisu-login-request.dto';
+import { FtisuRegisterRequestDto } from './dto/ftisu-register-request.dto';
+import { FtisuResetPasswordRequestDto } from './dto/ftisu-reset-password-request.dto';
+import { FtisuStartQueryDto } from './dto/ftisu-start-query.dto';
+import type { FtisuVerifyResponseDto } from './dto/ftisu-verify-response.dto';
 import { readCookie } from './ftisu.crypto';
 import { FtisuService } from './ftisu.service';
 
 export const FTISU_SESSION_COOKIE = 'ftisu_session';
 const TRANSACTION_COOKIE = 'ftisu_oauth';
+/** Answer to register and password-recovery requests that FTISU has accepted. */
+const ACCEPTED: MessageResponseDto = { success: true, message: 'FTISU đã tiếp nhận yêu cầu.' };
 
 @Controller('auth/ftisu')
 export class FtisuController {
   constructor(private readonly ftisu: FtisuService) {}
 
   @Get('config')
-  config(@Res({ passthrough: true }) response: Response): unknown {
+  config(@Res({ passthrough: true }) response: Response): FtisuConfigurationDto {
     this.noCache(response);
     return this.ftisu.status();
   }
 
   @Get('start')
-  async start(@Query('next') next: unknown, @Res() response: Response): Promise<void> {
+  async start(@Query() query: FtisuStartQueryDto, @Res() response: Response): Promise<void> {
     this.noCache(response);
-    const started = await this.ftisu.start(next);
+    const started = await this.ftisu.start(query.next);
     response.cookie(TRANSACTION_COOKIE, started.transaction, {
       httpOnly: true,
       sameSite: 'lax',
@@ -33,7 +50,7 @@ export class FtisuController {
 
   @Get('callback')
   async callback(
-    @Query() query: Record<string, unknown>,
+    @Query() query: FtisuCallbackQueryDto,
     @Req() request: Request,
     @Res() response: Response,
   ): Promise<void> {
@@ -67,7 +84,7 @@ export class FtisuController {
   async session(
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
-  ): Promise<unknown> {
+  ): Promise<UserProfileResponseDto> {
     this.noCache(response);
     const session = await this.ftisu.session(this.sessionCookie(request));
     return { success: true, message: 'FTISU session', data: session.user };
@@ -78,7 +95,7 @@ export class FtisuController {
   async refresh(
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
-  ): Promise<unknown> {
+  ): Promise<UserProfileResponseDto> {
     this.browserRequest(request, response);
     const session = await this.ftisu.session(this.sessionCookie(request), true);
     return { success: true, message: 'FTISU session refreshed', data: session.user };
@@ -89,7 +106,7 @@ export class FtisuController {
   async logout(
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
-  ): Promise<unknown> {
+  ): Promise<MessageResponseDto> {
     this.browserRequest(request, response);
     try {
       await this.ftisu.logout(this.sessionCookie(request));
@@ -107,10 +124,10 @@ export class FtisuController {
   @Post('login')
   @HttpCode(200)
   async login(
-    @Body() input: Record<string, unknown>,
+    @Body() input: FtisuLoginRequestDto,
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
-  ): Promise<unknown> {
+  ): Promise<UserProfileResponseDto> {
     this.browserRequest(request, response);
     const raw = await this.ftisu.login(input);
     this.setSession(response, raw);
@@ -120,50 +137,52 @@ export class FtisuController {
 
   @Post('register')
   @HttpCode(200)
-  register(
-    @Body() input: Record<string, unknown>,
+  async register(
+    @Body() input: FtisuRegisterRequestDto,
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
-  ): Promise<unknown> {
+  ): Promise<MessageResponseDto> {
     this.browserRequest(request, response);
-    return this.passwordAction('register', input);
+    await this.ftisu.register(input);
+    return ACCEPTED;
   }
 
   @Post('forgot-password')
   @HttpCode(200)
-  forgotPassword(
-    @Body() input: Record<string, unknown>,
+  async forgotPassword(
+    @Body() input: FtisuForgotPasswordRequestDto,
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
-  ): Promise<unknown> {
+  ): Promise<MessageResponseDto> {
     this.browserRequest(request, response);
-    return this.passwordAction('forgot-password', input);
+    await this.ftisu.forgotPassword(input);
+    return ACCEPTED;
   }
 
   @Post('reset-password')
   @HttpCode(200)
-  resetPassword(
-    @Body() input: Record<string, unknown>,
+  async resetPassword(
+    @Body() input: FtisuResetPasswordRequestDto,
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
-  ): Promise<unknown> {
+  ): Promise<MessageResponseDto> {
     this.browserRequest(request, response);
-    return this.passwordAction('reset-password', input);
+    await this.ftisu.resetPassword(input);
+    return ACCEPTED;
   }
 
   @Get('me')
   async me(
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
-  ): Promise<unknown> {
+  ): Promise<FtisuAccountResponseDto> {
     this.noCache(response);
     const result = await this.ftisu.session(this.sessionCookie(request), false, 'me');
     const record = result.result ?? {};
-    const fields = ['id', 'email', 'full_name', 'roles', 'permissions'];
     return {
       success: true,
       data: Object.fromEntries(
-        fields.filter((key) => key in record).map((key) => [key, record[key]]),
+        FTISU_ACCOUNT_FIELDS.filter((key) => key in record).map((key) => [key, record[key]]),
       ),
     };
   }
@@ -172,7 +191,7 @@ export class FtisuController {
   async verify(
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
-  ): Promise<unknown> {
+  ): Promise<FtisuVerifyResponseDto> {
     this.noCache(response);
     const result = await this.ftisu.session(this.sessionCookie(request), false, 'verify');
     // Never return the upstream access/refresh token, even to the signed-in browser.
@@ -185,22 +204,15 @@ export class FtisuController {
   @Post('change-password')
   @HttpCode(200)
   async changePassword(
-    @Body() input: Record<string, unknown>,
+    @Body() input: FtisuChangePasswordRequestDto,
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
-  ): Promise<unknown> {
+  ): Promise<MessageResponseDto> {
     this.browserRequest(request, response);
     await this.ftisu.changePassword(this.sessionCookie(request), input);
     return { success: true, message: 'Đã đổi mật khẩu FTISU.' };
   }
 
-  private async passwordAction(
-    action: 'register' | 'forgot-password' | 'reset-password',
-    input: Record<string, unknown>,
-  ): Promise<unknown> {
-    await this.ftisu.passwordAction(action, input);
-    return { success: true, message: 'FTISU đã tiếp nhận yêu cầu.' };
-  }
   private sessionCookie(request: Request): string {
     return readCookie(request.headers.cookie, FTISU_SESSION_COOKIE);
   }

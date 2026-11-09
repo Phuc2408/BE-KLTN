@@ -201,7 +201,7 @@ export class FtisuProvider {
     });
   }
 
-  async directLogin(input: Record<string, unknown>): Promise<ProviderTokens> {
+  async directLogin(input: { email: string; password: string }): Promise<ProviderTokens> {
     this.assertDirectAuth();
     const response = await this.authRequest('login', {
       email: input.email,
