@@ -71,18 +71,25 @@ not replace existing account IDs, projects or local password hashes.
    Production cookies are Secure; HTTP cookies are allowed only for local development.
 6. For a cookie-authenticated request, gateway resolves the session through the
    private identity endpoint. Identity checks upstream userinfo and local account
-   status, refreshes expiring tokens under a PostgreSQL row lock, synchronizes
+   status, refreshes expiring tokens under a per-session advisory lock, synchronizes
    roles, then issues a server-to-server local bearer for existing services.
    Gateway removes FTISU cookies before proxying to non-FTISU endpoints; only
    identity's `/api/auth/ftisu/*` endpoints receive those browser cookies.
    No upstream or local bearer is returned to the browser for FTISU sign-in.
 
 Ordinary token reads and upstream userinfo/account API calls hold no database
-transaction or session lock. Only refresh rotation holds the session row lock
-across a remote call, preventing multiple processes from consuming the same
-refresh token. Short local transactions recheck revocation/expiry/ban before
-returning a profile or issuing a bearer. A stale access-token failure cannot
-revoke a newer token generation; authentication retries against that generation.
+transaction or row lock. Refresh rotation is serialized per session by a
+PostgreSQL advisory lock, so only one process spends the single-use refresh
+token; it holds no row lock during the provider call, and stores the new tokens
+only if the session is still active. A refresh response may omit
+`refresh_token` (the current one stays valid) and an unchanged `scope`.
+
+Short local transactions lock the FTISU identity, then the account, then the
+session row, the order administrator bans and session revocation also use, and
+recheck revocation/expiry/ban before returning a profile or issuing a bearer. A
+stale access-token failure cannot revoke a newer token generation;
+authentication retries against that generation. An account action that overlaps
+a refresh does not overwrite the identity that refresh synchronized.
 
 No positive userinfo cache is used: remote session revocation and role changes
 are checked on each protected cookie request. This costs additional FTISU calls
