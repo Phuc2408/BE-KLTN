@@ -32,6 +32,7 @@ let issuer, base, frontendOrigin = 'http://localhost:5173';
 let failUserinfo = false;
 let userinfoHook;
 let accountHook;
+let omitRefreshToken = false;
 
 function gate(expected = 1, onlyAccess) {
   let release, entered;
@@ -97,7 +98,14 @@ const fake = createServer(async (request, response) => {
       }
       const old = refreshes.get(form.refresh_token); refreshes.delete(form.refresh_token);
       if (!old) return json(response, 400, { error: 'invalid_grant' });
-      active.delete(old); counts.refresh++; return json(response, 200, await issue());
+      active.delete(old); counts.refresh++;
+      const issued = await issue();
+      if (omitRefreshToken) {
+        // RFC 6749 lets a provider keep the current refresh token and omit unchanged scope.
+        refreshes.delete(issued.refresh_token); refreshes.set(form.refresh_token, issued.access_token);
+        delete issued.refresh_token; delete issued.scope;
+      }
+      return json(response, 200, issued);
     }
     const access = request.headers.authorization?.replace(/^Bearer /, '');
     if (url.pathname === '/api/v1/oauth/userinfo') {
@@ -189,6 +197,12 @@ async function call(method, path, body, origin = frontendOrigin, jar = cookies) 
   return { status: response.status, body: result, headers: response.headers };
 }
 function check(name, condition) { assert.ok(condition, name); checks.push({ name, passed: true }); console.log(`PASS ${name}`); }
+async function rewriteTokens(sessionId, changes) {
+  const current = await pool.query('SELECT encrypted_tokens FROM ftisu_sessions WHERE id=$1', [sessionId]);
+  const tokens = { ...unseal(current.rows[0].encrypted_tokens, encryptionKey), ...changes };
+  await pool.query('UPDATE ftisu_sessions SET encrypted_tokens=$1 WHERE id=$2', [seal(tokens, encryptionKey), sessionId]);
+  return tokens;
+}
 async function oauth(next = '/dashboard') {
   const start = await call('GET', `/api/auth/ftisu/start?next=${encodeURIComponent(next)}`);
   assert.equal(start.status, 302);
@@ -286,6 +300,18 @@ try {
   check('FTISU admin role is synchronized', (await call('GET', '/api/admin/stats')).status === 200);
   user.roles = ['Student'];
   check('removed admin role is effective on the next request', (await call('GET', '/api/admin/stats')).status === 403);
+
+  const accountId = session.body.data.id, sessionId = rows.rows[0].id;
+  const kept = await rewriteTokens(sessionId, { expires: 0 });
+  omitRefreshToken = true;
+  try {
+    check('a refresh response without a new refresh token keeps the session',
+      (await call('GET', '/api/users/profile')).status === 200 && (await call('GET', '/api/users/profile')).status === 200);
+  } finally { omitRefreshToken = false; }
+  const afterOmitted = await pool.query('SELECT encrypted_tokens FROM ftisu_sessions WHERE id=$1', [sessionId]);
+  check('the current refresh token is kept when the provider omits a replacement',
+    unseal(afterOmitted.rows[0].encrypted_tokens, encryptionKey).refresh === kept.refresh);
+
   check('change-password adapter', (await call('POST', '/api/auth/ftisu/change-password', { current_password: 'old', new_password: 'NewPassword123!', confirm_password: 'NewPassword123!' })).status === 200);
   check('forgot-password adapter', (await call('POST', '/api/auth/ftisu/forgot-password', { email: user.email })).status === 200);
   check('reset-password adapter', (await call('POST', '/api/auth/ftisu/reset-password', { token: 'test-reset', new_password: 'NewPassword123!', confirm_password: 'NewPassword123!' })).status === 200);

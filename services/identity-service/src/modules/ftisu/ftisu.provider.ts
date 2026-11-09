@@ -32,6 +32,8 @@ interface Discovery {
 }
 interface SigningKey extends JsonWebKey { kid?: string; use?: string; alg?: string }
 
+const REQUESTED_SCOPE = 'openid profile email';
+
 @Injectable()
 export class FtisuProvider {
   readonly options: FtisuConfig;
@@ -61,7 +63,7 @@ export class FtisuProvider {
   async authorizationUrl(state: string, nonce: string, codeChallenge: string): Promise<URL> {
     const url = new URL((await this.discovery()).authorization_endpoint);
     url.search = new URLSearchParams({ response_type: 'code', client_id: this.options.clientId,
-      redirect_uri: this.options.redirectUri, scope: 'openid profile email', state, nonce,
+      redirect_uri: this.options.redirectUri, scope: REQUESTED_SCOPE, state, nonce,
       code_challenge: codeChallenge, code_challenge_method: 'S256' }).toString();
     return url;
   }
@@ -76,11 +78,14 @@ export class FtisuProvider {
   }
 
   async refresh(refreshToken: string): Promise<ProviderTokens> {
-    const value = await this.fetchJson<ProviderTokens>((await this.discovery()).token_endpoint, {
+    const value = await this.fetchJson<Partial<ProviderTokens>>((await this.discovery()).token_endpoint, {
       method: 'POST', headers: this.clientHeaders('application/x-www-form-urlencoded'),
       body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: refreshToken }).toString(),
     });
-    return this.validateTokens(value);
+    // RFC 6749 sections 5.1 and 6: a refresh response may omit `refresh_token`,
+    // keeping the current one valid, and `scope` when it is unchanged.
+    return this.validateTokens({ ...value, refresh_token: value.refresh_token ?? refreshToken,
+      scope: value.scope ?? REQUESTED_SCOPE } as ProviderTokens);
   }
 
   async userinfo(accessToken: string): Promise<FtisuUser> {
@@ -132,7 +137,7 @@ export class FtisuProvider {
   async directLogin(input: Record<string, unknown>): Promise<ProviderTokens> {
     this.assertDirectAuth();
     const response = await this.authRequest('login', { email: input.email, password: input.password,
-      scope: 'openid profile email' });
+      scope: REQUESTED_SCOPE });
     return this.validateTokens(response as unknown as ProviderTokens);
   }
 

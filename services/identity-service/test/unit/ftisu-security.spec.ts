@@ -87,3 +87,33 @@ describe('FTISU ID token verification', () => {
     await expect(provider.verifyIdToken(await signed({ at_hash: 'wrong' }), 'browser-nonce', 'access')).rejects.toHaveProperty('code', 'FTISU_ID_TOKEN_INVALID');
   });
 });
+
+describe('FTISU token refresh', () => {
+  const issuer = 'https://lms.ftisu.vn';
+  const discovery = { issuer, authorization_endpoint: `${issuer}/authorize`, token_endpoint: `${issuer}/token`,
+    userinfo_endpoint: `${issuer}/userinfo`, revocation_endpoint: `${issuer}/revoke`, jwks_uri: `${issuer}/jwks` };
+  let fetchMock: jest.SpyInstance | undefined;
+  afterEach(() => fetchMock?.mockRestore());
+
+  async function refreshWith(tokenResponse: Record<string, unknown>): Promise<unknown> {
+    fetchMock = jest.spyOn(global, 'fetch').mockImplementation((input) => Promise.resolve(new Response(JSON.stringify(
+      (input as string).endsWith('/.well-known/openid-configuration') ? discovery : tokenResponse))));
+    const provider = new FtisuProvider(new ConfigService({ ftisu: ftisuConfiguration(environment) }), new JwtService({}));
+    return provider.refresh('current-refresh-token');
+  }
+
+  it('keeps the current refresh token and scope when the provider omits them (RFC 6749)', async () => {
+    await expect(refreshWith({ access_token: 'new-access', token_type: 'Bearer', expires_in: 900 })).resolves
+      .toMatchObject({ access_token: 'new-access', refresh_token: 'current-refresh-token', scope: 'openid profile email' });
+  });
+
+  it('stores a rotated refresh token', async () => {
+    await expect(refreshWith({ access_token: 'new-access', refresh_token: 'rotated', token_type: 'Bearer',
+      expires_in: 900, scope: 'openid profile email' })).resolves.toHaveProperty('refresh_token', 'rotated');
+  });
+
+  it('still rejects a refresh response without an access token', async () => {
+    await expect(refreshWith({ refresh_token: 'rotated', token_type: 'Bearer', expires_in: 900 })).rejects
+      .toHaveProperty('code', 'FTISU_UNAVAILABLE');
+  });
+});
