@@ -1,5 +1,5 @@
 import { Body, Controller, Get, HttpCode, Param, Put, UseGuards } from '@nestjs/common';
-import { CompileResultRequestDto } from './internal.dto';
+import { CompileResultRequestDto } from './dto/compile-result-request.dto';
 import { InternalTokenGuard } from './guards/internal-token.guard';
 import { InternalService } from './internal.service';
 

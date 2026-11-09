@@ -1,10 +1,13 @@
 import type { Readable } from 'node:stream';
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { ApiException } from '../../shared/http';
+import { isUuid } from '../../shared/validation';
 import { AssetStorage } from '../projects/asset-storage';
-import { NODE_NAME, type CreateNodeRequestDto, type UpdateFileRequestDto } from './files.dto';
+import { NODE_NAME } from './decorators/is-node-name.decorator';
+import type { CreateNodeRequestDto } from './dto/create-node-request.dto';
+import type { UpdateFileRequestDto } from './dto/update-file-request.dto';
 import { FilesRepository, type FileRow, type TreeNode } from './files.repository';
-import { ANY_ROLE, EDITORS, ProjectsService, UUID_PATTERN } from '../projects/projects.service';
+import { ANY_ROLE, EDITORS, ProjectsService } from '../projects/projects.service';
 
 type Empty = Record<string, never>;
 
@@ -162,9 +165,7 @@ export class FilesService {
 
   /** Called after the project role check passed, so a miss is a plain 404. */
   private async requireNode(projectId: string, nodeId: string): Promise<FileRow> {
-    const node = UUID_PATTERN.test(nodeId)
-      ? await this.repository.findNode(projectId, nodeId)
-      : null;
+    const node = isUuid(nodeId) ? await this.repository.findNode(projectId, nodeId) : null;
     if (!node) throw nodeNotFound();
     return node;
   }

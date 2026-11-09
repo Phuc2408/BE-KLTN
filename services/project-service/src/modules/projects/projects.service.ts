@@ -1,23 +1,17 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { ApiException } from '../../shared/http';
+import { isUuid } from '../../shared/validation';
 import type { AuthenticatedUser } from '../../shared/auth/current-user.decorator';
 import { AssetStorage } from './asset-storage';
-import type { ListProjectsQueryDto } from './projects.dto';
-import {
-  ProjectsRepository,
-  type ProjectRole,
-  type ProjectRow,
-  type ProjectStatus,
-} from './projects.repository';
+import type { ListProjectsQueryDto } from './dto/list-projects-query.dto';
+import type { ProjectRole, ProjectRow, ProjectStatus } from './interfaces/project.interface';
+import { ProjectsRepository } from './projects.repository';
 
 type Empty = Record<string, never>;
 
 export const ANY_ROLE: ProjectRole[] = ['owner', 'editor', 'viewer'];
 export const EDITORS: ProjectRole[] = ['owner', 'editor'];
 export const OWNER: ProjectRole[] = ['owner'];
-
-export const UUID_PATTERN =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 @Injectable()
 export class ProjectsService {
@@ -106,9 +100,7 @@ export class ProjectsService {
 
   async setMainEntry(projectId: string, userId: string, nodeId: string): Promise<Empty> {
     await this.requireEditable(projectId, userId, EDITORS);
-    const node = UUID_PATTERN.test(nodeId)
-      ? await this.repository.findNode(projectId, nodeId)
-      : null;
+    const node = isUuid(nodeId) ? await this.repository.findNode(projectId, nodeId) : null;
     if (node?.type !== 'file' || !node.name.toLowerCase().endsWith('.tex')) {
       throw new ApiException(
         'INVALID_MAIN_ENTRY',
@@ -125,7 +117,7 @@ export class ProjectsService {
    * so the response never reveals whether someone else's project exists.
    */
   async requireRole(projectId: string, userId: string, roles: ProjectRole[]): Promise<ProjectRow> {
-    const project = UUID_PATTERN.test(projectId)
+    const project = isUuid(projectId)
       ? await this.repository.findForMember(projectId, userId)
       : null;
     if (!project || !roles.includes(project.role)) {

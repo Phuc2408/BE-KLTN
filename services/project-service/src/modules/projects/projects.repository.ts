@@ -2,26 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { DataSource, type EntityManager } from 'typeorm';
 import type { AuthenticatedUser } from '../../shared/auth/current-user.decorator';
-
-export type ProjectRole = 'owner' | 'editor' | 'viewer';
-export type ProjectStatus = 'active' | 'archived' | 'trashed';
-
-/** A project as seen by one member, with that member's role. */
-export interface ProjectRow {
-  id: string;
-  title: string;
-  status: ProjectStatus;
-  rootNodeId: string;
-  mainNodeId: string | null;
-  createdAt: Date;
-  updatedAt: Date;
-  role: ProjectRole;
-  ownerName: string;
-  /** Newest job that produced a PDF; kept when a later build fails. */
-  lastPdfJobId: string | null;
-  /** Error of the newest finished job, or null when it succeeded. */
-  lastCompileError: string | null;
-}
+import type { ProjectRow, ProjectStatus } from './interfaces/project.interface';
 
 export interface CompileResult {
   jobId: string;

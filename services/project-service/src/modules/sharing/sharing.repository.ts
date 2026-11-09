@@ -1,8 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import type { AuthenticatedUser } from '../../shared/auth/current-user.decorator';
-import type { ProjectRole } from '../projects/projects.repository';
-import type { EditableRole } from './sharing.dto';
+import type { EditableRole, ProjectRole } from '../projects/interfaces/project.interface';
 
 export interface MemberRow {
   userId: string;

@@ -1,9 +1,10 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { ApiException } from '../../shared/http';
+import { isUuid } from '../../shared/validation';
 import type { AuthenticatedUser } from '../../shared/auth/current-user.decorator';
-import { ANY_ROLE, OWNER, ProjectsService, UUID_PATTERN } from '../projects/projects.service';
-import type { EditableRole } from './sharing.dto';
+import type { EditableRole } from '../projects/interfaces/project.interface';
+import { ANY_ROLE, OWNER, ProjectsService } from '../projects/projects.service';
 import { SharingRepository, type InvitationRow, type MemberRow } from './sharing.repository';
 
 type Empty = Record<string, never>;
@@ -91,8 +92,7 @@ export class SharingService {
   async revokeInvitation(projectId: string, userId: string, invitationId: string): Promise<Empty> {
     await this.projects.requireRole(projectId, userId, OWNER);
     const found =
-      UUID_PATTERN.test(invitationId) &&
-      (await this.repository.revokeInvitation(projectId, invitationId));
+      isUuid(invitationId) && (await this.repository.revokeInvitation(projectId, invitationId));
     if (!found) throw invitationNotFound();
     return {};
   }
@@ -138,9 +138,7 @@ export class SharingService {
   }
 
   private async requireNonOwnerMember(projectId: string, memberId: string): Promise<MemberRow> {
-    const member = UUID_PATTERN.test(memberId)
-      ? await this.repository.findMember(projectId, memberId)
-      : null;
+    const member = isUuid(memberId) ? await this.repository.findMember(projectId, memberId) : null;
     if (!member) {
       throw new ApiException('MEMBER_NOT_FOUND', 'Member not found', HttpStatus.NOT_FOUND);
     }

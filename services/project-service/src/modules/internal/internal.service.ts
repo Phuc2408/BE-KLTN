@@ -1,14 +1,11 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { ApiException } from '../../shared/http';
+import { isUuid } from '../../shared/validation';
 import { AssetStorage } from '../projects/asset-storage';
 import { FilesRepository } from '../files/files.repository';
-import type { CompileResultRequestDto } from './internal.dto';
-import {
-  ProjectsRepository,
-  type ProjectRole,
-  type ProjectStatus,
-} from '../projects/projects.repository';
-import { UUID_PATTERN } from '../projects/projects.service';
+import type { CompileResultRequestDto } from './dto/compile-result-request.dto';
+import type { ProjectRole, ProjectStatus } from '../projects/interfaces/project.interface';
+import { ProjectsRepository } from '../projects/projects.repository';
 
 /** Long enough for a queued compile to start downloading, short enough to be useless later. */
 const ASSET_URL_TTL_SECONDS = 300;
@@ -27,7 +24,7 @@ export class InternalService {
     userId: string,
   ): Promise<{ role: ProjectRole; status: ProjectStatus }> {
     const project =
-      UUID_PATTERN.test(projectId) && UUID_PATTERN.test(userId)
+      isUuid(projectId) && isUuid(userId)
         ? await this.projects.findForMember(projectId, userId)
         : null;
     if (!project) throw projectNotFound();
@@ -35,9 +32,7 @@ export class InternalService {
   }
 
   async compileSource(projectId: string): Promise<unknown> {
-    const project = UUID_PATTERN.test(projectId)
-      ? await this.projects.findMainNodeId(projectId)
-      : null;
+    const project = isUuid(projectId) ? await this.projects.findMainNodeId(projectId) : null;
     if (!project) throw projectNotFound();
 
     const nodes = await this.files.listCompileSource(projectId);
@@ -68,8 +63,7 @@ export class InternalService {
   }
 
   async recordCompileResult(projectId: string, result: CompileResultRequestDto): Promise<void> {
-    const found =
-      UUID_PATTERN.test(projectId) && (await this.projects.recordCompileResult(projectId, result));
+    const found = isUuid(projectId) && (await this.projects.recordCompileResult(projectId, result));
     if (!found) throw projectNotFound();
   }
 }

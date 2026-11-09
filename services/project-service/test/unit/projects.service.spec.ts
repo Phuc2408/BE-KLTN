@@ -1,9 +1,11 @@
 import type { AuthenticatedUser } from '../../src/shared/auth/current-user.decorator';
 import type { AssetStorage } from '../../src/modules/projects/asset-storage';
 import type {
-  ProjectFilter,
   ProjectRole,
   ProjectRow,
+} from '../../src/modules/projects/interfaces/project.interface';
+import type {
+  ProjectFilter,
   ProjectsRepository,
 } from '../../src/modules/projects/projects.repository';
 import { ProjectsService } from '../../src/modules/projects/projects.service';

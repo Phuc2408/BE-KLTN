@@ -11,13 +11,11 @@ import {
 } from '@nestjs/common';
 import { AccessTokenGuard } from '../../shared/auth/access-token.guard';
 import { CurrentUser, type AuthenticatedUser } from '../../shared/auth/current-user.decorator';
-import {
-  CreateProjectRequestDto,
-  ListProjectsQueryDto,
-  RenameProjectRequestDto,
-  SetMainEntryRequestDto,
-  SetProjectStatusRequestDto,
-} from './projects.dto';
+import { CreateProjectRequestDto } from './dto/create-project-request.dto';
+import { ListProjectsQueryDto } from './dto/list-projects-query.dto';
+import { RenameProjectRequestDto } from './dto/rename-project-request.dto';
+import { SetMainEntryRequestDto } from './dto/set-main-entry-request.dto';
+import { SetProjectStatusRequestDto } from './dto/set-project-status-request.dto';
 import { ProjectsService } from './projects.service';
 
 @Controller('projects')

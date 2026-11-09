@@ -14,7 +14,9 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { AccessTokenGuard } from '../../shared/auth/access-token.guard';
 import { CurrentUser, type AuthenticatedUser } from '../../shared/auth/current-user.decorator';
-import { CreateNodeRequestDto, RenameNodeRequestDto, UpdateFileRequestDto } from './files.dto';
+import { CreateNodeRequestDto } from './dto/create-node-request.dto';
+import { RenameNodeRequestDto } from './dto/rename-node-request.dto';
+import { UpdateFileRequestDto } from './dto/update-file-request.dto';
 import { FilesService } from './files.service';
 
 /** Figures and scanned pages; larger files belong outside a LaTeX project. */

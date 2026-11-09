@@ -1,5 +1,8 @@
 import type { AuthenticatedUser } from '../../src/shared/auth/current-user.decorator';
-import type { ProjectRole, ProjectRow } from '../../src/modules/projects/projects.repository';
+import type {
+  ProjectRole,
+  ProjectRow,
+} from '../../src/modules/projects/interfaces/project.interface';
 import type { ProjectsService } from '../../src/modules/projects/projects.service';
 import type {
   InvitationRow,

@@ -1,7 +1,8 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
 import { AccessTokenGuard } from '../../shared/auth/access-token.guard';
 import { CurrentUser, type AuthenticatedUser } from '../../shared/auth/current-user.decorator';
-import { CreateInvitationRequestDto, UpdateMemberRoleRequestDto } from './sharing.dto';
+import { CreateInvitationRequestDto } from './dto/create-invitation-request.dto';
+import { UpdateMemberRoleRequestDto } from './dto/update-member-role-request.dto';
 import { SharingService } from './sharing.service';
 
 @Controller('projects/:projectId')

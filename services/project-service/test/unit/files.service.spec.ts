@@ -5,9 +5,9 @@ import { FilesService } from '../../src/modules/files/files.service';
 import type {
   ProjectRole,
   ProjectRow,
-  ProjectsRepository,
   ProjectStatus,
-} from '../../src/modules/projects/projects.repository';
+} from '../../src/modules/projects/interfaces/project.interface';
+import type { ProjectsRepository } from '../../src/modules/projects/projects.repository';
 import { ProjectsService } from '../../src/modules/projects/projects.service';
 import { ApiException } from '../../src/shared/http';
 

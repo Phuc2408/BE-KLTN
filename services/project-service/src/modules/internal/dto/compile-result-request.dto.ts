@@ -1,5 +1,6 @@
 import { IsIn, IsISO8601, IsOptional, IsString, IsUUID, MaxLength } from 'class-validator';
 
+/** `CompileResult` in contracts/internal/project-service.yaml, sent by compile-service. */
 export class CompileResultRequestDto {
   @IsUUID()
   jobId!: string;
