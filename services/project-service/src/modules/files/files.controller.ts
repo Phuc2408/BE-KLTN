@@ -14,9 +14,15 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { AccessTokenGuard } from '../../shared/auth/access-token.guard';
 import { CurrentUser, type AuthenticatedUser } from '../../shared/auth/current-user.decorator';
+import type { EmptyResponseDto } from '../../shared/dto/empty-response.dto';
 import { CreateNodeRequestDto } from './dto/create-node-request.dto';
+import type { CreateNodeResponseDto } from './dto/create-node-response.dto';
+import type { FileContentResponseDto } from './dto/file-content-response.dto';
+import type { ProjectTreeResponseDto } from './dto/project-tree-response.dto';
 import { RenameNodeRequestDto } from './dto/rename-node-request.dto';
 import { UpdateFileRequestDto } from './dto/update-file-request.dto';
+import { UploadAssetRequestDto } from './dto/upload-asset-request.dto';
+import type { UploadAssetResponseDto } from './dto/upload-asset-response.dto';
 import { FilesService } from './files.service';
 
 /** Figures and scanned pages; larger files belong outside a LaTeX project. */
@@ -31,7 +37,7 @@ export class FilesController {
   tree(
     @CurrentUser() user: AuthenticatedUser,
     @Param('projectId') projectId: string,
-  ): Promise<unknown> {
+  ): Promise<ProjectTreeResponseDto> {
     return this.filesService.tree(projectId, user.id);
   }
 
@@ -40,7 +46,7 @@ export class FilesController {
     @CurrentUser() user: AuthenticatedUser,
     @Param('projectId') projectId: string,
     @Body() input: CreateNodeRequestDto,
-  ): Promise<unknown> {
+  ): Promise<CreateNodeResponseDto> {
     return this.filesService.createNode(projectId, user.id, input);
   }
 
@@ -50,7 +56,7 @@ export class FilesController {
     @Param('projectId') projectId: string,
     @Param('nodeId') nodeId: string,
     @Body() input: RenameNodeRequestDto,
-  ): Promise<unknown> {
+  ): Promise<EmptyResponseDto> {
     return this.filesService.renameNode(projectId, user.id, nodeId, input.newName);
   }
 
@@ -59,7 +65,7 @@ export class FilesController {
     @CurrentUser() user: AuthenticatedUser,
     @Param('projectId') projectId: string,
     @Param('nodeId') nodeId: string,
-  ): Promise<unknown> {
+  ): Promise<EmptyResponseDto> {
     return this.filesService.deleteNode(projectId, user.id, nodeId);
   }
 
@@ -69,9 +75,9 @@ export class FilesController {
     @CurrentUser() user: AuthenticatedUser,
     @Param('projectId') projectId: string,
     @UploadedFile() file: Express.Multer.File | undefined,
-    @Body('parentId') parentId: string | undefined,
-  ): Promise<unknown> {
-    return this.filesService.uploadAsset(projectId, user.id, file, parentId);
+    @Body() input: UploadAssetRequestDto,
+  ): Promise<UploadAssetResponseDto> {
+    return this.filesService.uploadAsset(projectId, user.id, file, input.parentId);
   }
 
   @Get('assets/:nodeId')
@@ -93,7 +99,7 @@ export class FilesController {
     @CurrentUser() user: AuthenticatedUser,
     @Param('projectId') projectId: string,
     @Param('nodeId') nodeId: string,
-  ): Promise<unknown> {
+  ): Promise<FileContentResponseDto> {
     return this.filesService.getFile(projectId, user.id, nodeId);
   }
 
@@ -103,7 +109,7 @@ export class FilesController {
     @Param('projectId') projectId: string,
     @Param('nodeId') nodeId: string,
     @Body() input: UpdateFileRequestDto,
-  ): Promise<unknown> {
+  ): Promise<EmptyResponseDto> {
     return this.filesService.updateFile(projectId, user.id, nodeId, input);
   }
 }

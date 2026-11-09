@@ -1,5 +1,7 @@
 import { Body, Controller, Get, HttpCode, Param, Put, UseGuards } from '@nestjs/common';
 import { CompileResultRequestDto } from './dto/compile-result-request.dto';
+import type { CompileSourceDto } from './dto/compile-source.dto';
+import type { ProjectAccessDto } from './dto/project-access.dto';
 import { InternalTokenGuard } from './guards/internal-token.guard';
 import { InternalService } from './internal.service';
 
@@ -10,12 +12,15 @@ export class InternalController {
   constructor(private readonly internalService: InternalService) {}
 
   @Get('members/:userId')
-  access(@Param('projectId') projectId: string, @Param('userId') userId: string): Promise<unknown> {
+  access(
+    @Param('projectId') projectId: string,
+    @Param('userId') userId: string,
+  ): Promise<ProjectAccessDto> {
     return this.internalService.access(projectId, userId);
   }
 
   @Get('compile-source')
-  compileSource(@Param('projectId') projectId: string): Promise<unknown> {
+  compileSource(@Param('projectId') projectId: string): Promise<CompileSourceDto> {
     return this.internalService.compileSource(projectId);
   }
 

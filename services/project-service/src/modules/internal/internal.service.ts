@@ -1,11 +1,12 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { ApiException } from '../../shared/http';
 import { isUuid } from '../../shared/validation';
-import { AssetStorage } from '../projects/asset-storage';
 import { FilesRepository } from '../files/files.repository';
-import type { CompileResultRequestDto } from './dto/compile-result-request.dto';
-import type { ProjectRole, ProjectStatus } from '../projects/interfaces/project.interface';
+import { AssetStorage } from '../projects/asset-storage';
 import { ProjectsRepository } from '../projects/projects.repository';
+import type { CompileResultRequestDto } from './dto/compile-result-request.dto';
+import type { CompileSourceDto } from './dto/compile-source.dto';
+import type { ProjectAccessDto } from './dto/project-access.dto';
 
 /** Long enough for a queued compile to start downloading, short enough to be useless later. */
 const ASSET_URL_TTL_SECONDS = 300;
@@ -19,10 +20,7 @@ export class InternalService {
     private readonly storage: AssetStorage,
   ) {}
 
-  async access(
-    projectId: string,
-    userId: string,
-  ): Promise<{ role: ProjectRole; status: ProjectStatus }> {
+  async access(projectId: string, userId: string): Promise<ProjectAccessDto> {
     const project =
       isUuid(projectId) && isUuid(userId)
         ? await this.projects.findForMember(projectId, userId)
@@ -31,7 +29,7 @@ export class InternalService {
     return { role: project.role, status: project.status };
   }
 
-  async compileSource(projectId: string): Promise<unknown> {
+  async compileSource(projectId: string): Promise<CompileSourceDto> {
     const project = isUuid(projectId) ? await this.projects.findMainNodeId(projectId) : null;
     if (!project) throw projectNotFound();
 

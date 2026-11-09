@@ -11,8 +11,12 @@ import {
 } from '@nestjs/common';
 import { AccessTokenGuard } from '../../shared/auth/access-token.guard';
 import { CurrentUser, type AuthenticatedUser } from '../../shared/auth/current-user.decorator';
+import type { EmptyResponseDto } from '../../shared/dto/empty-response.dto';
 import { CreateProjectRequestDto } from './dto/create-project-request.dto';
+import type { CreateProjectResponseDto } from './dto/create-project-response.dto';
 import { ListProjectsQueryDto } from './dto/list-projects-query.dto';
+import type { ProjectDetailDto } from './dto/project-detail.dto';
+import type { ProjectListResponseDto } from './dto/project-list-response.dto';
 import { RenameProjectRequestDto } from './dto/rename-project-request.dto';
 import { SetMainEntryRequestDto } from './dto/set-main-entry-request.dto';
 import { SetProjectStatusRequestDto } from './dto/set-project-status-request.dto';
@@ -27,7 +31,7 @@ export class ProjectsController {
   list(
     @CurrentUser() user: AuthenticatedUser,
     @Query() query: ListProjectsQueryDto,
-  ): Promise<unknown> {
+  ): Promise<ProjectListResponseDto> {
     return this.projectsService.list(user.id, query);
   }
 
@@ -35,7 +39,7 @@ export class ProjectsController {
   create(
     @CurrentUser() user: AuthenticatedUser,
     @Body() input: CreateProjectRequestDto,
-  ): Promise<unknown> {
+  ): Promise<CreateProjectResponseDto> {
     return this.projectsService.create(user, input.name);
   }
 
@@ -43,7 +47,7 @@ export class ProjectsController {
   get(
     @CurrentUser() user: AuthenticatedUser,
     @Param('projectId') projectId: string,
-  ): Promise<unknown> {
+  ): Promise<ProjectDetailDto> {
     return this.projectsService.get(projectId, user.id);
   }
 
@@ -51,7 +55,7 @@ export class ProjectsController {
   delete(
     @CurrentUser() user: AuthenticatedUser,
     @Param('projectId') projectId: string,
-  ): Promise<unknown> {
+  ): Promise<EmptyResponseDto> {
     return this.projectsService.delete(projectId, user.id);
   }
 
@@ -60,7 +64,7 @@ export class ProjectsController {
     @CurrentUser() user: AuthenticatedUser,
     @Param('projectId') projectId: string,
     @Body() input: RenameProjectRequestDto,
-  ): Promise<unknown> {
+  ): Promise<EmptyResponseDto> {
     return this.projectsService.rename(projectId, user.id, input.title);
   }
 
@@ -68,7 +72,7 @@ export class ProjectsController {
   clone(
     @CurrentUser() user: AuthenticatedUser,
     @Param('projectId') projectId: string,
-  ): Promise<unknown> {
+  ): Promise<CreateProjectResponseDto> {
     return this.projectsService.clone(projectId, user);
   }
 
@@ -77,7 +81,7 @@ export class ProjectsController {
     @CurrentUser() user: AuthenticatedUser,
     @Param('projectId') projectId: string,
     @Body() input: SetMainEntryRequestDto,
-  ): Promise<unknown> {
+  ): Promise<EmptyResponseDto> {
     return this.projectsService.setMainEntry(projectId, user.id, input.nodeId);
   }
 
@@ -86,7 +90,7 @@ export class ProjectsController {
     @CurrentUser() user: AuthenticatedUser,
     @Param('projectId') projectId: string,
     @Body() input: SetProjectStatusRequestDto,
-  ): Promise<unknown> {
+  ): Promise<EmptyResponseDto> {
     return this.projectsService.setStatus(projectId, user.id, input.status);
   }
 }

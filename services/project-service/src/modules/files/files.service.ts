@@ -1,15 +1,18 @@
 import type { Readable } from 'node:stream';
 import { HttpStatus, Injectable } from '@nestjs/common';
+import type { EmptyResponseDto } from '../../shared/dto/empty-response.dto';
 import { ApiException } from '../../shared/http';
 import { isUuid } from '../../shared/validation';
 import { AssetStorage } from '../projects/asset-storage';
+import { ANY_ROLE, EDITORS, ProjectsService } from '../projects/projects.service';
 import { NODE_NAME } from './decorators/is-node-name.decorator';
 import type { CreateNodeRequestDto } from './dto/create-node-request.dto';
+import type { CreateNodeResponseDto } from './dto/create-node-response.dto';
+import type { FileContentResponseDto } from './dto/file-content-response.dto';
+import type { ProjectTreeResponseDto } from './dto/project-tree-response.dto';
 import type { UpdateFileRequestDto } from './dto/update-file-request.dto';
-import { FilesRepository, type FileRow, type TreeNode } from './files.repository';
-import { ANY_ROLE, EDITORS, ProjectsService } from '../projects/projects.service';
-
-type Empty = Record<string, never>;
+import type { UploadAssetResponseDto } from './dto/upload-asset-response.dto';
+import { FilesRepository, type FileRow } from './files.repository';
 
 @Injectable()
 export class FilesService {
@@ -19,7 +22,7 @@ export class FilesService {
     private readonly storage: AssetStorage,
   ) {}
 
-  async tree(projectId: string, userId: string): Promise<{ nodes: TreeNode[] }> {
+  async tree(projectId: string, userId: string): Promise<ProjectTreeResponseDto> {
     await this.projects.requireRole(projectId, userId, ANY_ROLE);
     return { nodes: await this.repository.listNodes(projectId) };
   }
@@ -28,7 +31,7 @@ export class FilesService {
     projectId: string,
     userId: string,
     input: CreateNodeRequestDto,
-  ): Promise<{ nodeId: string }> {
+  ): Promise<CreateNodeResponseDto> {
     const project = await this.projects.requireEditable(projectId, userId, EDITORS);
     const parentId = await this.resolveParent(projectId, project.rootNodeId, input.parentId);
     const nodeId = await this.repository.createNode(projectId, parentId, input.name, input.type);
@@ -41,7 +44,7 @@ export class FilesService {
     userId: string,
     file: Express.Multer.File | undefined,
     parentIdInput: string | undefined,
-  ): Promise<{ nodeId: string; name: string; path: string }> {
+  ): Promise<UploadAssetResponseDto> {
     const project = await this.projects.requireEditable(projectId, userId, EDITORS);
     if (!file) throw invalid('A file field is required');
     // Multipart filenames arrive as latin1; browsers send UTF-8 bytes.
@@ -91,7 +94,7 @@ export class FilesService {
     userId: string,
     nodeId: string,
     newName: string,
-  ): Promise<Empty> {
+  ): Promise<EmptyResponseDto> {
     await this.projects.requireEditable(projectId, userId, EDITORS);
     const node = await this.requireNode(projectId, nodeId);
     if (node.type === 'project') throw rootConflict();
@@ -99,7 +102,7 @@ export class FilesService {
     return {};
   }
 
-  async deleteNode(projectId: string, userId: string, nodeId: string): Promise<Empty> {
+  async deleteNode(projectId: string, userId: string, nodeId: string): Promise<EmptyResponseDto> {
     await this.projects.requireEditable(projectId, userId, EDITORS);
     const node = await this.requireNode(projectId, nodeId);
     if (node.type === 'project') throw rootConflict();
@@ -109,7 +112,11 @@ export class FilesService {
     return {};
   }
 
-  async getFile(projectId: string, userId: string, nodeId: string): Promise<unknown> {
+  async getFile(
+    projectId: string,
+    userId: string,
+    nodeId: string,
+  ): Promise<FileContentResponseDto> {
     const project = await this.projects.requireRole(projectId, userId, ANY_ROLE);
     const file = await this.requireNode(projectId, nodeId);
     if (file.type !== 'file') throw nodeNotFound();
@@ -131,7 +138,7 @@ export class FilesService {
     userId: string,
     nodeId: string,
     input: UpdateFileRequestDto,
-  ): Promise<Empty> {
+  ): Promise<EmptyResponseDto> {
     await this.projects.requireEditable(projectId, userId, EDITORS);
     const file = await this.requireNode(projectId, nodeId);
     if (file.type !== 'file') throw nodeNotFound();
