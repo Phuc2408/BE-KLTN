@@ -111,6 +111,14 @@ export class FtisuRepository {
     return rows.length > 0;
   }
 
+  /** The session's account when the stored FTISU identity must not be rewritten. */
+  async activeAccount(manager: EntityManager, accountId: string): Promise<AccountOrmEntity> {
+    const account = await manager.getRepository(AccountOrmEntity).findOneBy({ id: accountId });
+    if (!account) throw sessionInvalid();
+    if (isAccountBanned(account)) throw new ApiException('ACCOUNT_BANNED', 'This account is banned', 423);
+    return account;
+  }
+
   async syncAccount(manager: EntityManager, issuer: string, user: FtisuUser): Promise<AccountOrmEntity> {
     if (user.email_verified !== true || typeof user.email !== 'string' ||
         !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(user.email) || user.email.length > 254) {

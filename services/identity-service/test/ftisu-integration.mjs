@@ -340,6 +340,21 @@ try {
   check('token refresh holds no session or account row lock during the provider call', unlocked);
   check('the paused refresh completes', refreshedProfile.status === 200);
 
+  user.roles = ['Admin'];
+  await rewriteTokens(sessionId, { refreshed: 0 });
+  const actionPause = gate();
+  accountHook = actionPause.hook;
+  const action = call('GET', '/api/auth/ftisu/me');
+  try {
+    await entered(actionPause);
+    user.roles = ['Student'];
+    check('a forced refresh succeeds while an account action is in flight',
+      (await call('POST', '/api/auth/ftisu/refresh', {})).status === 200);
+  } finally { actionPause.release(); accountHook = undefined; }
+  check('the account action completes', (await action).status === 200);
+  const synced = await pool.query('SELECT role FROM accounts WHERE id=$1', [accountId]);
+  check('an account action does not overwrite identity synced by a newer refresh', synced.rows[0].role === 'user');
+
   await oauth();
   // A role change makes the next sync write the account row, the case that can
   // meet an admin ban holding that row.

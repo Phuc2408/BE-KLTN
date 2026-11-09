@@ -122,8 +122,12 @@ export class FtisuService {
         throw error;
       }
       return this.repository.withSession(hash, async (row, manager) => {
-        // Check local revocation/expiry/ban again after the remote operation.
-        const account = await this.repository.syncAccount(manager, this.provider.options.issuer, user);
+        // Check local revocation/expiry/ban again after the remote operation. A
+        // refresh during it has already synced a newer identity than `user`, which
+        // must not be overwritten; the action itself is never replayed.
+        const account = row.encrypted_tokens === snapshot.encrypted_tokens
+          ? await this.repository.syncAccount(manager, this.provider.options.issuer, user)
+          : await this.repository.activeAccount(manager, row.account_id);
         if (account.id !== row.account_id) throw sessionInvalid();
         if (action === 'change-password') {
           // FTISU keeps the current upstream session and revokes all its other sessions.
