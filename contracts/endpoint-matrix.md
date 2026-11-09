@@ -9,6 +9,7 @@ The canonical project/file/compile migration is complete in the FE.
 
 | Area | Canonical gateway API | Backend | Current FE behavior |
 |---|---|---|---|
+| FTISU login/account | `/auth/ftisu/*` | Optional OAuth/OIDC + server-held session implemented; real client registration pending | Login/register button, callback completion, cookie session, profile/password tools. Direct login/registration stays disabled unless explicitly permitted. See [activation guide](../docs/integrations/ftisu.md). |
 | Auth | `/auth/register`, `/auth/login`, `/auth/refresh`, `/auth/logout` | Implemented | Canonical calls, Bearer tokens, shared refresh/retry, safe internal `next` redirect. |
 | Password | `/auth/forgot-password`, `/auth/reset-password` | Implemented | Connected forms; development response may contain `resetUrl`. |
 | Profile | `GET, PATCH /users/profile` | Implemented; academic role extension pending | Loads profile and updates name fields. Conference creation additionally checks `academicRole`. |

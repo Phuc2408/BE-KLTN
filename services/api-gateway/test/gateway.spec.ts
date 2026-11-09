@@ -14,7 +14,7 @@ const codeOf = (res: { body: unknown }): unknown => (res.body as { code?: string
 describe('API gateway', () => {
   let app: NestExpressApplication;
   let upstream: Server;
-  let received: { url?: string; body: string; authorization?: string }[];
+  let received: { url?: string; body: string; authorization?: string; cookie?: string }[];
   const jwt = new JwtService({ secret: SECRET });
   const token = (role: string, expiresIn = 900): Promise<string> =>
     jwt.signAsync(
@@ -24,6 +24,7 @@ describe('API gateway', () => {
   const http = (): ReturnType<typeof request> => request(app.getHttpServer());
 
   beforeAll(async () => {
+    const resolvedToken = await token('user');
     upstream = createServer((req, res) => {
       if (req.url === '/api/ai/unavailable') {
         req.socket.destroy();
@@ -32,7 +33,12 @@ describe('API gateway', () => {
       let body = '';
       req.on('data', (chunk: Buffer) => (body += chunk.toString()));
       req.on('end', () => {
-        received.push({ url: req.url, body, authorization: req.headers.authorization });
+        received.push({ url: req.url, body, authorization: req.headers.authorization, cookie: req.headers.cookie });
+        if (req.url === '/internal/auth/ftisu/resolve') {
+          res.writeHead(200, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({ accessToken: resolvedToken }));
+          return;
+        }
         res.writeHead(200, { 'access-control-allow-origin': 'http://evil.example' });
         res.end('{}');
       });
@@ -94,6 +100,34 @@ describe('API gateway', () => {
 
     expect(res.status).toBe(200);
   });
+
+  it.each(['/api/users/profile', '/api/projects/p1/compilations/j1', '/api/ai/detect', '/api/auth/login'])(
+    'removes FTISU cookies before proxying %s, including bearer-authenticated requests', async path => {
+      const bearer = `Bearer ${await token('user')}`;
+      const res = await http().get(path).set('authorization', bearer)
+        .set('cookie', `ftisu_session=${'x'.repeat(43)}; ftisu_oauth=transaction; theme=dark`);
+      expect(res.status).toBe(200);
+      expect(received[0].cookie).toBe('theme=dark');
+      expect(received[0].authorization).toBe(bearer);
+    });
+
+  it('resolves cookie authentication and forwards only the internal bearer', async () => {
+    const session = 'x'.repeat(43);
+    const res = await http().get('/api/ai/detect').set('cookie', `ftisu_session=${session}`);
+    expect(res.status).toBe(200);
+    expect(received).toHaveLength(2);
+    expect(received[0].url).toBe('/internal/auth/ftisu/resolve');
+    expect(JSON.parse(received[0].body)).toEqual({ sessionToken: session });
+    expect(received.every(request => request.cookie === undefined)).toBe(true);
+    expect(received[1].authorization).toMatch(/^Bearer /);
+  });
+
+  it.each(['/api/auth/ftisu/session', '/api/auth/ftisu/callback'])(
+    'preserves cookies for the FTISU identity endpoint %s', async path => {
+      const cookie = `ftisu_session=${'x'.repeat(43)}; ftisu_oauth=transaction`;
+      expect((await http().get(path).set('cookie', cookie)).status).toBe(200);
+      expect(received[0].cookie).toBe(cookie);
+    });
 
   it('refuses a non-admin on admin routes', async () => {
     const res = await http()

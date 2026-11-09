@@ -1,0 +1,42 @@
+openapi: 3.1.0
+info:
+  title: Internal identity session boundary
+  version: 1.0.0
+servers:
+  - url: http://identity-service:3001
+paths:
+  /internal/auth/ftisu/resolve:
+    post:
+      operationId: resolveFtisuApplicationSession
+      description: Gateway only. Validates the opaque FTISU session and issues a local bearer for this request. Never expose this route or return the bearer to the browser.
+      security: [{internalServiceToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sessionToken]
+              properties:
+                sessionToken: {type: string, minLength: 43, maxLength: 43, writeOnly: true}
+      responses:
+        '200':
+          description: Request-scoped server-to-server bearer.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [accessToken]
+                properties:
+                  accessToken: {type: string}
+        '401': {description: Provider session expired or revoked.}
+        '403': {description: Invalid service credential or provider restrictions.}
+        '423': {description: Local account banned.}
+        '429': {description: FTISU rate limit reached.}
+        '503': {description: Provider unavailable or integration disabled.}
+components:
+  securitySchemes:
+    internalServiceToken:
+      type: apiKey
+      in: header
+      name: x-internal-api-token

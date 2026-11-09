@@ -1,4 +1,7 @@
+import { ftisuConfiguration, type FtisuConfig } from '../../modules/ftisu/ftisu.config';
+
 export interface Environment {
+  ftisu: FtisuConfig;
   nodeEnv: 'development' | 'test' | 'production';
   port: number;
   database: {
@@ -82,12 +85,14 @@ export function validateEnvironment(config: Record<string, unknown>): Record<str
   integer(config, 'TRUST_PROXY_HOPS', 0, 0);
   boolean(config, 'DATABASE_SSL', false);
   boolean(config, 'RETURN_PASSWORD_RESET_URL', false);
+  ftisuConfiguration(config);
 
   return config;
 }
 
 export function configuration(): Environment {
   return {
+    ftisu: ftisuConfiguration(process.env),
     nodeEnv: (process.env.NODE_ENV ?? 'development') as Environment['nodeEnv'],
     port: Number(process.env.PORT ?? 3001),
     database: {

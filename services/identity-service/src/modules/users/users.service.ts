@@ -3,12 +3,15 @@ import type { AccountOrmEntity, AccountRole } from '../../database/entities/acco
 import { UsersRepository } from './users.repository';
 
 /** Snake case is the shape the existing frontend consumes; see contracts `User`. */
-interface PublicUser {
+export interface PublicUser {
   id: string;
   first_name: string;
   last_name: string;
   email: string;
   role: AccountRole;
+  authProvider?: 'local' | 'ftisu';
+  academicRole?: 'student' | 'advisor';
+  ftisuRoles?: string[];
 }
 
 @Injectable()
@@ -33,12 +36,17 @@ export class UsersService {
   }
 }
 
-function toPublicUser(account: AccountOrmEntity): PublicUser {
+export function toPublicUser(account: AccountOrmEntity): PublicUser {
   return {
     id: account.id,
     first_name: account.firstName,
     last_name: account.lastName,
     email: account.email,
     role: account.role,
+    ...(account.authProvider === 'ftisu' ? {
+      authProvider: 'ftisu' as const,
+      ftisuRoles: account.ftisuRoles,
+      academicRole: account.ftisuRoles.includes('Lecturer') ? 'advisor' as const : 'student' as const,
+    } : {}),
   };
 }

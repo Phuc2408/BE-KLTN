@@ -3,8 +3,8 @@
 Last updated: 2026-10-30
 
 Checked against current FE service methods, types, UI and mock stores. Existing
-HTTP schemas remain in `openapi.yaml`. Conference operations and `academicRole`
-below are pending extensions, not implemented backend capabilities. Paths are
+HTTP schemas remain in `openapi.yaml`. Conference operations below remain pending;
+optional `academicRole` is now supplied for FTISU-managed profiles. Paths are
 relative to `/api`; body shapes are after Axios unwraps the HTTP response once.
 
 ## Source files
@@ -34,7 +34,7 @@ interface User {
 
 Conference creation requires `role === 'admin'` or `academicRole === 'advisor'`.
 Missing academic roles have student permissions. Name updates still use
-`PATCH /users/profile` with `firstName`/`lastName`; the FE has no self-service
+`PATCH /users/profile` with `firstName`/`lastName` for local accounts; FTISU profiles are managed by LMS. The FE has no self-service
 academic-role assignment. The backend must own that assignment.
 
 | Demo account | Password | Mock role |
@@ -208,7 +208,7 @@ notifications; the mock does not send email.
   paper-group filter; do not copy that as the backend authorization rule.
 - Validate PDF type, size, page count and content server-side. Mock trusts
   optional client `pageCount`, so its page limit can be bypassed by omission.
-- Add these operations/DTOs and `academicRole` to OpenAPI before generation.
+- Add conference operations/DTOs to OpenAPI before generation; `academicRole` is already optional on `User` for FTISU profiles.
   Return stable backend errors instead of relying on localized mock messages.
 
 ## Active Research Assistant scope

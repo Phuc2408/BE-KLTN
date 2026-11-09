@@ -4,6 +4,9 @@ import YAML from 'yaml';
 
 const files = ['openapi.yaml', 'asyncapi.yaml'];
 const requiredFrontendOperations = [
+  'getFtisuConfiguration', 'startFtisuLogin', 'completeFtisuLogin', 'getFtisuSession',
+  'refreshFtisuSession', 'logoutFtisuSession', 'loginFtisuDirect', 'registerFtisuStudent',
+  'forgotFtisuPassword', 'resetFtisuPassword', 'changeFtisuPassword', 'getFtisuAccount', 'verifyFtisuSession',
   'register', 'login', 'refreshSession', 'logout', 'forgotPassword', 'resetPassword',
   'getMyProfile', 'updateMyProfile', 'listProjects', 'createProject', 'getProject',
   'deleteProject', 'renameProject', 'cloneProject', 'setProjectMainEntry',

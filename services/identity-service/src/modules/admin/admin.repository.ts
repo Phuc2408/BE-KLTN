@@ -11,6 +11,7 @@ import { AuditEventOrmEntity } from '../../database/entities/audit-event.orm-ent
 import { PasswordResetTokenOrmEntity } from '../../database/entities/password-reset-token.orm-entity';
 import { RefreshSessionOrmEntity } from '../../database/entities/refresh-session.orm-entity';
 import type { ClientContext } from '../../shared/http/client-context';
+import { ApiException } from '../../shared/http/api-exception';
 
 /**
  * Audit actions exposed by `GET /admin/audit-logs`. The persisted `event_type`
@@ -233,9 +234,11 @@ export class AdminRepository {
 
   async revokeAllSessions(command: AdminActionCommand): Promise<SessionRevocationResult> {
     return this.dataSource.transaction(async (manager) => {
-      const account = await manager
-        .getRepository(AccountOrmEntity)
-        .findOneBy({ id: command.targetId });
+      // Account before sessions, the order FTISU session checks also lock in.
+      const account = await manager.getRepository(AccountOrmEntity).findOne({
+        where: { id: command.targetId },
+        lock: { mode: 'pessimistic_write' },
+      });
       if (!account) return { kind: 'unknownAccount' };
 
       const sessionsRevoked = await this.revokeSessions(manager, account.id, command.now);
@@ -258,6 +261,10 @@ export class AdminRepository {
       if (!account) return { kind: 'unknownAccount' };
 
       const resets = manager.getRepository(PasswordResetTokenOrmEntity);
+      if (account.authProvider === 'ftisu') {
+        throw new ApiException(
+          'FTISU_PASSWORD_MANAGED', 'Mật khẩu tài khoản này được quản lý tại FTISU LMS.', 409);
+      }
       await resets.update(
         { accountId: account.id, consumedAt: IsNull() },
         { consumedAt: command.now },
@@ -329,7 +336,15 @@ export class AdminRepository {
     const result = await manager
       .getRepository(RefreshSessionOrmEntity)
       .update({ accountId, revokedAt: IsNull() }, { revokedAt: now });
-    return result.affected ?? 0;
+    // Local accounts have no FTISU sessions, so this is a no-op for them.
+    const ftisu = await manager.query<{ id: string }[]>(
+      `WITH revoked AS (
+         UPDATE ftisu_sessions SET revoked_at = $1
+         WHERE account_id = $2 AND revoked_at IS NULL RETURNING id
+       ) SELECT id FROM revoked`,
+      [now, accountId],
+    );
+    return (result.affected ?? 0) + ftisu.length;
   }
 
   /**

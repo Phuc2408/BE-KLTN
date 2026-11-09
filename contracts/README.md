@@ -16,11 +16,12 @@ backend operation is implemented.
 - `asyncapi.yaml`: reserved realtime collaboration WebSocket contract; no
   collaboration service is implemented yet.
 - `internal/project-service.yaml`: private compile/AI-to-project service API.
+- `internal/identity-service.yaml`: private gateway-to-identity FTISU session resolution.
 - `endpoint-matrix.md`: current FE calls, transport behavior, backend status
   and remaining integration work.
 - `frontend-workflows.md`: FE workflow additions, including ZIP import,
   academic roles, conference/paper/notification DTOs and active research scope.
-  Conference operations and `academicRole` are pending OpenAPI extensions.
+  Conference operations remain pending. FTISU-managed profiles now expose optional `academicRole`.
 - `authorization.md`: role/capability matrix and security invariants.
 - `error-codes.md`: stable machine-readable error meanings used by the FE.
 
@@ -41,6 +42,13 @@ Research Assistant excludes plagiarism, report and figure generation, although
 their older components/reserved schemas remain in the repositories.
 
 ## Compatibility rules
+
+FTISU OAuth/OIDC is available as an optional identity provider. See
+[activation, session design and tests](../docs/integrations/ftisu.md).
+FTISU sessions use an opaque HttpOnly cookie; the gateway translates it to an
+internal bearer only after identity-service verifies the provider session.
+Local bearer authentication continues to work. Provider tokens/client secrets
+are never included in browser responses or local/session storage.
 
 1. Timestamps are ISO-8601 UTC strings. The pending conference `deadline` field
    is a nullable calendar date (`YYYY-MM-DD`); its production timezone still

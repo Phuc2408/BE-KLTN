@@ -51,7 +51,7 @@ export class AuthService {
     userId: string;
   }> {
     const account = await this.repository.findAccountByEmail(email.trim().toLowerCase());
-    if (!account || !(await this.passwordHasher.verify(password, account.passwordHash))) {
+    if (!account || account.authProvider === 'ftisu' || !(await this.passwordHasher.verify(password, account.passwordHash))) {
       throw new ApiException(
         'AUTH_INVALID_CREDENTIALS',
         'Email or password is incorrect',
@@ -144,7 +144,7 @@ export class AuthService {
   ): Promise<{ success: true; message: string; resetUrl?: string }> {
     const message = 'If that email exists, password reset instructions have been created';
     const account = await this.repository.findAccountByEmail(email.trim().toLowerCase());
-    if (!account) return { success: true, message };
+    if (!account || account.authProvider === 'ftisu') return { success: true, message };
 
     const token = this.tokens.generateOpaqueToken(32);
     const now = new Date();

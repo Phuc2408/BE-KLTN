@@ -11,6 +11,7 @@ servers:
     description: Local gateway
 tags:
   - {name: Auth, description: Account authentication and session lifecycle.}
+  - {name: FTISU, description: Optional FTISU OAuth/OIDC and cookie-backed account integration.}
   - {name: Users, description: Current-user profile operations.}
   - {name: Projects, description: LaTeX project lifecycle.}
   - {name: Files, description: "Project tree, text files, and binary assets."}
@@ -22,7 +23,186 @@ tags:
   - {name: Admin, description: Administrator-only account controls and audit logs.}
 security:
   - bearerAuth: []
+  - ftisuCookie: []
 paths:
+  /auth/ftisu/config:
+    get:
+      tags: [FTISU]
+      operationId: getFtisuConfiguration
+      security: []
+      responses:
+        '200':
+          description: Public capabilities only; no client secret or tokens.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/FtisuConfiguration'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+  /auth/ftisu/start:
+    get:
+      tags: [FTISU]
+      operationId: startFtisuLogin
+      security: []
+      description: Browser navigation. Creates an encrypted HttpOnly login transaction and redirects to FTISU Authorization Code + PKCE S256.
+      parameters:
+        - {name: next, in: query, schema: {type: string}, description: Safe application-relative destination.}
+      responses:
+        '302': {description: Redirect to FTISU authorization endpoint.}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+        '503': {$ref: '#/components/responses/ServiceUnavailable'}
+  /auth/ftisu/callback:
+    get:
+      tags: [FTISU]
+      operationId: completeFtisuLogin
+      security: []
+      description: Validates state, issuer, PKCE, ES256 ID token, nonce and subject; sets an opaque HttpOnly session cookie. Never returns provider tokens.
+      parameters:
+        - {name: code, in: query, schema: {type: string}}
+        - {name: state, in: query, required: true, schema: {type: string}}
+        - {name: iss, in: query, schema: {type: string}}
+        - {name: error, in: query, schema: {type: string}}
+      responses:
+        '303': {description: Redirect to frontend completion page or sign-in with a stable error code.}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+  /auth/ftisu/session:
+    get:
+      tags: [FTISU]
+      operationId: getFtisuSession
+      security: [{ftisuCookie: []}]
+      responses:
+        '200': {$ref: '#/components/responses/FtisuSession'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '503': {$ref: '#/components/responses/ServiceUnavailable'}
+  /auth/ftisu/refresh:
+    post:
+      tags: [FTISU]
+      operationId: refreshFtisuSession
+      security: [{ftisuCookie: []}]
+      description: Requires the frontend Origin. Provider refresh is serialized per session with a PostgreSQL advisory lock and holds no row lock during the provider call, so other requests, logout and admin bans are not blocked by it; no tokens enter browser storage.
+      responses:
+        '200': {$ref: '#/components/responses/FtisuSession'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /auth/ftisu/logout:
+    post:
+      tags: [FTISU]
+      operationId: logoutFtisuSession
+      security: [{ftisuCookie: []}]
+      description: Requires the frontend Origin. Revokes the local application session and the FTISU application token; clears the cookie even if FTISU is unavailable.
+      responses:
+        '200': {description: Application session revoked.}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '503': {$ref: '#/components/responses/ServiceUnavailable'}
+  /auth/ftisu/login:
+    post:
+      tags: [FTISU]
+      operationId: loginFtisuDirect
+      security: []
+      description: Optional internal-app direct login. Requires frontend Origin and explicit FTISU direct-auth permission. Credentials stay on the server; success sets an HttpOnly cookie.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: {type: string, format: email}
+                password: {type: string, format: password, writeOnly: true}
+      responses:
+        '200': {$ref: '#/components/responses/FtisuSession'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '503': {$ref: '#/components/responses/ServiceUnavailable'}
+  /auth/ftisu/register:
+    post:
+      tags: [FTISU]
+      operationId: registerFtisuStudent
+      security: []
+      description: Requires frontend Origin and enabled internal-app registration at FTISU. This registers a student account, never an OAuth client.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [student_code, email_kind, full_name, password, confirm_password]
+              properties:
+                student_code: {type: string}
+                email_kind: {type: string, enum: [UIT, PERSONAL]}
+                personal_email: {type: string, format: email}
+                full_name: {type: string}
+                password: {type: string, format: password, minLength: 8, writeOnly: true}
+                confirm_password: {type: string, format: password, minLength: 8, writeOnly: true}
+      responses:
+        '200': {description: FTISU accepted registration; verification/approval may still be required.}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /auth/ftisu/forgot-password:
+    post:
+      tags: [FTISU]
+      operationId: forgotFtisuPassword
+      security: []
+      description: Requires frontend Origin. Uses FTISU's password recovery process.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [email], properties: {email: {type: string, format: email}}}
+      responses:
+        '200': {description: Recovery request accepted without disclosing account existence.}
+        '400': {$ref: '#/components/responses/BadRequest'}
+  /auth/ftisu/reset-password:
+    post:
+      tags: [FTISU]
+      operationId: resetFtisuPassword
+      security: []
+      description: Requires frontend Origin and the FTISU reset token. Normally the email link completes on FTISU itself.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/FtisuResetPassword'}
+      responses:
+        '200': {description: Password reset by FTISU.}
+        '400': {$ref: '#/components/responses/BadRequest'}
+  /auth/ftisu/change-password:
+    post:
+      tags: [FTISU]
+      operationId: changeFtisuPassword
+      security: [{ftisuCookie: []}]
+      description: Requires frontend Origin. Changes the FTISU password for the current session's identity.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [current_password, new_password, confirm_password]
+              properties:
+                current_password: {type: string, format: password, writeOnly: true}
+                new_password: {type: string, format: password, minLength: 8, writeOnly: true}
+                confirm_password: {type: string, format: password, minLength: 8, writeOnly: true}
+      responses:
+        '200': {description: FTISU password changed.}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /auth/ftisu/me:
+    get:
+      tags: [FTISU]
+      operationId: getFtisuAccount
+      security: [{ftisuCookie: []}]
+      responses:
+        '200': {description: Scope-limited FTISU profile; no provider credentials.}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /auth/ftisu/verify:
+    get:
+      tags: [FTISU]
+      operationId: verifyFtisuSession
+      security: [{ftisuCookie: []}]
+      description: Server-side confidential-client introspection of the current session only.
+      responses:
+        '200': {description: Active flag and provider status; no tokens.}
+        '401': {$ref: '#/components/responses/Unauthorized'}
   /auth/register:
     post:
       tags: [Auth]
@@ -963,6 +1143,11 @@ paths:
 
 components:
   securitySchemes:
+    ftisuCookie:
+      type: apiKey
+      in: cookie
+      name: ftisu_session
+      description: Opaque HttpOnly application session. Provider credentials are encrypted server-side.
     bearerAuth:
       type: http
       scheme: bearer
@@ -1009,6 +1194,11 @@ components:
       required: false
       schema: {type: string, minLength: 8, maxLength: 128}
   responses:
+    FtisuSession:
+      description: Verified local account profile backed by an HttpOnly FTISU session; never contains tokens.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/UserProfileResponse'}
     RegisterResponse:
       description: Account created
       content:
@@ -1065,6 +1255,22 @@ components:
         Retry-After: {schema: {type: integer}}
       content: {application/json: {schema: {$ref: '#/components/schemas/ErrorResponse'}}}
   schemas:
+    FtisuConfiguration:
+      type: object
+      required: [enabled, directAuthEnabled, issuer, redirectUri, accountUrl]
+      properties:
+        enabled: {type: boolean}
+        directAuthEnabled: {type: boolean}
+        issuer: {type: string, format: uri}
+        redirectUri: {type: string, format: uri}
+        accountUrl: {type: string, format: uri}
+    FtisuResetPassword:
+      type: object
+      required: [token, new_password, confirm_password]
+      properties:
+        token: {type: string, writeOnly: true}
+        new_password: {type: string, format: password, minLength: 8, writeOnly: true}
+        confirm_password: {type: string, format: password, minLength: 8, writeOnly: true}
     EmptyObject:
       type: object
       maxProperties: 0
@@ -1149,6 +1355,9 @@ components:
         last_name: {type: string}
         email: {type: string, format: email}
         role: {$ref: '#/components/schemas/AccountRole'}
+        authProvider: {type: string, enum: [local, ftisu]}
+        academicRole: {type: string, enum: [student, advisor]}
+        ftisuRoles: {type: array, items: {type: string, enum: [Admin, Staff, Lecturer, Student]}}
     UserProfileResponse:
       type: object
       required: [success, message, data]
