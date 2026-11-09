@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # MinIO no longer publishes container images (quay.io/minio/* and minio/* are gone),
-# so build the releases pinned by compose.yaml from the official source.
+# so compose.yaml builds the releases pinned below from the official source.
 # Produces one image with both `minio` (server) and `mc` (client) for minio-init.
 
 FROM golang:1.24-alpine AS build
