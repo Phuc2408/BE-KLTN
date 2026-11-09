@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { DataSource, type EntityManager } from 'typeorm';
-import type { CurrentUser } from './access-token.guard';
+import type { AuthenticatedUser } from '../../shared/auth/current-user.decorator';
 
 export type ProjectRole = 'owner' | 'editor' | 'viewer';
 export type ProjectStatus = 'active' | 'archived' | 'trashed';
@@ -87,7 +87,7 @@ export class ProjectsRepository {
   }
 
   /** Creates the project, its owner membership, the root node, and a main file. */
-  create(owner: CurrentUser, title: string, mainContent: string): Promise<string> {
+  create(owner: AuthenticatedUser, title: string, mainContent: string): Promise<string> {
     return this.dataSource.transaction(async (manager) => {
       const [project] = await manager.query<{ id: string }[]>(
         'INSERT INTO projects (title) VALUES ($1) RETURNING id',
@@ -117,7 +117,7 @@ export class ProjectsRepository {
    */
   clone(
     sourceId: string,
-    owner: CurrentUser,
+    owner: AuthenticatedUser,
     title: string,
     mainNodeId: string | null,
   ): Promise<{ projectId: string; assetCopies: { from: string; to: string }[] }> {
@@ -247,7 +247,7 @@ export class ProjectsRepository {
 async function addOwner(
   manager: EntityManager,
   projectId: string,
-  owner: CurrentUser,
+  owner: AuthenticatedUser,
 ): Promise<void> {
   await manager.query(
     `INSERT INTO project_members (project_id, user_id, role, name, email)

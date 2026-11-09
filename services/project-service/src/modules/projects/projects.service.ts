@@ -1,6 +1,6 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { ApiException } from '../../shared/http';
-import type { CurrentUser } from './access-token.guard';
+import type { AuthenticatedUser } from '../../shared/auth/current-user.decorator';
 import { AssetStorage } from './asset-storage';
 import type { ListProjectsQueryDto } from './projects.dto';
 import {
@@ -46,7 +46,7 @@ export class ProjectsService {
     };
   }
 
-  async create(user: CurrentUser, name: string): Promise<{ projectId: string }> {
+  async create(user: AuthenticatedUser, name: string): Promise<{ projectId: string }> {
     const projectId = await this.repository.create(user, name, defaultMainFile(name));
     return { projectId };
   }
@@ -85,7 +85,7 @@ export class ProjectsService {
     return {};
   }
 
-  async clone(projectId: string, user: CurrentUser): Promise<{ projectId: string }> {
+  async clone(projectId: string, user: AuthenticatedUser): Promise<{ projectId: string }> {
     const source = await this.requireRole(projectId, user.id, ANY_ROLE);
     const clone = await this.repository.clone(
       source.id,

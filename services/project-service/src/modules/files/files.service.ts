@@ -1,10 +1,10 @@
 import type { Readable } from 'node:stream';
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { ApiException } from '../../shared/http';
-import { AssetStorage } from './asset-storage';
+import { AssetStorage } from '../projects/asset-storage';
 import { NODE_NAME, type CreateNodeRequestDto, type UpdateFileRequestDto } from './files.dto';
 import { FilesRepository, type FileRow, type TreeNode } from './files.repository';
-import { ANY_ROLE, EDITORS, ProjectsService, UUID_PATTERN } from './projects.service';
+import { ANY_ROLE, EDITORS, ProjectsService, UUID_PATTERN } from '../projects/projects.service';
 
 type Empty = Record<string, never>;
 

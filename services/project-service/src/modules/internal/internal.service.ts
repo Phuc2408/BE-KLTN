@@ -1,10 +1,14 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { ApiException } from '../../shared/http';
-import { AssetStorage } from './asset-storage';
-import { FilesRepository } from './files.repository';
+import { AssetStorage } from '../projects/asset-storage';
+import { FilesRepository } from '../files/files.repository';
 import type { CompileResultRequestDto } from './internal.dto';
-import { ProjectsRepository, type ProjectRole, type ProjectStatus } from './projects.repository';
-import { UUID_PATTERN } from './projects.service';
+import {
+  ProjectsRepository,
+  type ProjectRole,
+  type ProjectStatus,
+} from '../projects/projects.repository';
+import { UUID_PATTERN } from '../projects/projects.service';
 
 /** Long enough for a queued compile to start downloading, short enough to be useless later. */
 const ASSET_URL_TTL_SECONDS = 300;

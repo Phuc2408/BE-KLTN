@@ -9,7 +9,8 @@ import {
   Query,
   UseGuards,
 } from '@nestjs/common';
-import { AccessTokenGuard, CurrentUser } from './access-token.guard';
+import { AccessTokenGuard } from '../../shared/auth/access-token.guard';
+import { CurrentUser, type AuthenticatedUser } from '../../shared/auth/current-user.decorator';
 import {
   CreateProjectRequestDto,
   ListProjectsQueryDto,
@@ -25,26 +26,32 @@ export class ProjectsController {
   constructor(private readonly projectsService: ProjectsService) {}
 
   @Get()
-  list(@CurrentUser() user: CurrentUser, @Query() query: ListProjectsQueryDto): Promise<unknown> {
+  list(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query: ListProjectsQueryDto,
+  ): Promise<unknown> {
     return this.projectsService.list(user.id, query);
   }
 
   @Post()
   create(
-    @CurrentUser() user: CurrentUser,
+    @CurrentUser() user: AuthenticatedUser,
     @Body() input: CreateProjectRequestDto,
   ): Promise<unknown> {
     return this.projectsService.create(user, input.name);
   }
 
   @Get(':projectId')
-  get(@CurrentUser() user: CurrentUser, @Param('projectId') projectId: string): Promise<unknown> {
+  get(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('projectId') projectId: string,
+  ): Promise<unknown> {
     return this.projectsService.get(projectId, user.id);
   }
 
   @Delete(':projectId')
   delete(
-    @CurrentUser() user: CurrentUser,
+    @CurrentUser() user: AuthenticatedUser,
     @Param('projectId') projectId: string,
   ): Promise<unknown> {
     return this.projectsService.delete(projectId, user.id);
@@ -52,7 +59,7 @@ export class ProjectsController {
 
   @Patch(':projectId/title')
   rename(
-    @CurrentUser() user: CurrentUser,
+    @CurrentUser() user: AuthenticatedUser,
     @Param('projectId') projectId: string,
     @Body() input: RenameProjectRequestDto,
   ): Promise<unknown> {
@@ -60,13 +67,16 @@ export class ProjectsController {
   }
 
   @Post(':projectId/clone')
-  clone(@CurrentUser() user: CurrentUser, @Param('projectId') projectId: string): Promise<unknown> {
+  clone(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('projectId') projectId: string,
+  ): Promise<unknown> {
     return this.projectsService.clone(projectId, user);
   }
 
   @Patch(':projectId/main-entry')
   setMainEntry(
-    @CurrentUser() user: CurrentUser,
+    @CurrentUser() user: AuthenticatedUser,
     @Param('projectId') projectId: string,
     @Body() input: SetMainEntryRequestDto,
   ): Promise<unknown> {
@@ -75,7 +85,7 @@ export class ProjectsController {
 
   @Patch(':projectId/status')
   setStatus(
-    @CurrentUser() user: CurrentUser,
+    @CurrentUser() user: AuthenticatedUser,
     @Param('projectId') projectId: string,
     @Body() input: SetProjectStatusRequestDto,
   ): Promise<unknown> {

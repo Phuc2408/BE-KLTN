@@ -1,18 +1,18 @@
-import type { CurrentUser } from '../src/modules/projects/access-token.guard';
-import type { AssetStorage } from '../src/modules/projects/asset-storage';
+import type { AuthenticatedUser } from '../../src/shared/auth/current-user.decorator';
+import type { AssetStorage } from '../../src/modules/projects/asset-storage';
 import type {
   ProjectFilter,
   ProjectRole,
   ProjectRow,
   ProjectsRepository,
-} from '../src/modules/projects/projects.repository';
-import { ProjectsService } from '../src/modules/projects/projects.service';
-import { ApiException } from '../src/shared/http';
+} from '../../src/modules/projects/projects.repository';
+import { ProjectsService } from '../../src/modules/projects/projects.service';
+import { ApiException } from '../../src/shared/http';
 
 const PROJECT_ID = 'a1b2c3d4-1111-4111-8111-111111111111';
 const USER_ID = 'e5f6a7b8-2222-4222-8222-222222222222';
 const MAIN_ID = 'c3d4e5f6-3333-4333-8333-333333333333';
-const USER: CurrentUser = { id: USER_ID, name: 'Nguyen Van A', email: 'a@example.com' };
+const USER: AuthenticatedUser = { id: USER_ID, name: 'Nguyen Van A', email: 'a@example.com' };
 
 function project(role: ProjectRole): ProjectRow {
   return {
@@ -179,7 +179,7 @@ describe('ProjectsService', () => {
   it('sets up Vietnamese letters in the default main file before the title', async () => {
     const { service, repository } = setup(null);
     await service.create(USER, 'Tài liệu chưa đặt tên');
-    const [, , content] = repository.create.mock.calls[0] as [CurrentUser, string, string];
+    const [, , content] = repository.create.mock.calls[0] as [AuthenticatedUser, string, string];
     expect(content).toContain('\\title{Tài liệu chưa đặt tên}');
     expect(content.indexOf('\\usepackage[T5]{fontenc}')).toBeGreaterThan(-1);
     expect(content.indexOf('\\usepackage[T5]{fontenc}')).toBeLessThan(content.indexOf('\\begin{document}'));

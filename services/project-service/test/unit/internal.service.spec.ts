@@ -1,10 +1,10 @@
 import type { ExecutionContext } from '@nestjs/common';
-import type { AssetStorage } from '../src/modules/projects/asset-storage';
-import type { CompileSourceNode, FilesRepository } from '../src/modules/projects/files.repository';
-import { InternalTokenGuard } from '../src/modules/projects/internal-token.guard';
-import { InternalService } from '../src/modules/projects/internal.service';
-import type { ProjectsRepository } from '../src/modules/projects/projects.repository';
-import { ApiException } from '../src/shared/http';
+import type { AssetStorage } from '../../src/modules/projects/asset-storage';
+import type { CompileSourceNode, FilesRepository } from '../../src/modules/files/files.repository';
+import { InternalTokenGuard } from '../../src/modules/internal/guards/internal-token.guard';
+import { InternalService } from '../../src/modules/internal/internal.service';
+import type { ProjectsRepository } from '../../src/modules/projects/projects.repository';
+import { ApiException } from '../../src/shared/http';
 
 const PROJECT_ID = 'a1b2c3d4-1111-4111-8111-111111111111';
 const USER_ID = 'e5f6a7b8-2222-4222-8222-222222222222';

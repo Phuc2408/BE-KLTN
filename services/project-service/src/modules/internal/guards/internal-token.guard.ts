@@ -1,8 +1,8 @@
 import { timingSafeEqual } from 'node:crypto';
 import { HttpStatus, Injectable, type CanActivate, type ExecutionContext } from '@nestjs/common';
 import type { Request } from 'express';
-import { readEnv } from '../../shared/env';
-import { ApiException } from '../../shared/http';
+import { readEnv } from '../../../shared/env';
+import { ApiException } from '../../../shared/http';
 
 /**
  * Admits only other backend services. /internal routes are not proxied by the

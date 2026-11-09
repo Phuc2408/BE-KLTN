@@ -12,7 +12,8 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { AccessTokenGuard, CurrentUser } from './access-token.guard';
+import { AccessTokenGuard } from '../../shared/auth/access-token.guard';
+import { CurrentUser, type AuthenticatedUser } from '../../shared/auth/current-user.decorator';
 import { CreateNodeRequestDto, RenameNodeRequestDto, UpdateFileRequestDto } from './files.dto';
 import { FilesService } from './files.service';
 
@@ -25,13 +26,16 @@ export class FilesController {
   constructor(private readonly filesService: FilesService) {}
 
   @Get('tree')
-  tree(@CurrentUser() user: CurrentUser, @Param('projectId') projectId: string): Promise<unknown> {
+  tree(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('projectId') projectId: string,
+  ): Promise<unknown> {
     return this.filesService.tree(projectId, user.id);
   }
 
   @Post('nodes')
   createNode(
-    @CurrentUser() user: CurrentUser,
+    @CurrentUser() user: AuthenticatedUser,
     @Param('projectId') projectId: string,
     @Body() input: CreateNodeRequestDto,
   ): Promise<unknown> {
@@ -40,7 +44,7 @@ export class FilesController {
 
   @Patch('nodes/:nodeId')
   renameNode(
-    @CurrentUser() user: CurrentUser,
+    @CurrentUser() user: AuthenticatedUser,
     @Param('projectId') projectId: string,
     @Param('nodeId') nodeId: string,
     @Body() input: RenameNodeRequestDto,
@@ -50,7 +54,7 @@ export class FilesController {
 
   @Delete('nodes/:nodeId')
   deleteNode(
-    @CurrentUser() user: CurrentUser,
+    @CurrentUser() user: AuthenticatedUser,
     @Param('projectId') projectId: string,
     @Param('nodeId') nodeId: string,
   ): Promise<unknown> {
@@ -60,7 +64,7 @@ export class FilesController {
   @Post('assets')
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_ASSET_BYTES, files: 1 } }))
   uploadAsset(
-    @CurrentUser() user: CurrentUser,
+    @CurrentUser() user: AuthenticatedUser,
     @Param('projectId') projectId: string,
     @UploadedFile() file: Express.Multer.File | undefined,
     @Body('parentId') parentId: string | undefined,
@@ -70,7 +74,7 @@ export class FilesController {
 
   @Get('assets/:nodeId')
   async getAsset(
-    @CurrentUser() user: CurrentUser,
+    @CurrentUser() user: AuthenticatedUser,
     @Param('projectId') projectId: string,
     @Param('nodeId') nodeId: string,
   ): Promise<StreamableFile> {
@@ -84,7 +88,7 @@ export class FilesController {
 
   @Get('files/:nodeId')
   getFile(
-    @CurrentUser() user: CurrentUser,
+    @CurrentUser() user: AuthenticatedUser,
     @Param('projectId') projectId: string,
     @Param('nodeId') nodeId: string,
   ): Promise<unknown> {
@@ -93,7 +97,7 @@ export class FilesController {
 
   @Patch('files/:nodeId')
   updateFile(
-    @CurrentUser() user: CurrentUser,
+    @CurrentUser() user: AuthenticatedUser,
     @Param('projectId') projectId: string,
     @Param('nodeId') nodeId: string,
     @Body() input: UpdateFileRequestDto,

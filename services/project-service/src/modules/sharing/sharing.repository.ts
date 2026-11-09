@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
-import type { CurrentUser } from './access-token.guard';
-import type { ProjectRole } from './projects.repository';
+import type { AuthenticatedUser } from '../../shared/auth/current-user.decorator';
+import type { ProjectRole } from '../projects/projects.repository';
 import type { EditableRole } from './sharing.dto';
 
 export interface MemberRow {
@@ -31,7 +31,7 @@ export interface NewInvitation {
   email: string;
   role: EditableRole;
   tokenHash: string;
-  invitedBy: CurrentUser;
+  invitedBy: AuthenticatedUser;
   expiresAt: Date;
 }
 
@@ -155,7 +155,7 @@ export class SharingRepository {
    * Returns `false` if the invitation stopped being open in the meantime. An
    * existing membership keeps its role.
    */
-  accept(invitationId: string, user: CurrentUser): Promise<boolean> {
+  accept(invitationId: string, user: AuthenticatedUser): Promise<boolean> {
     return this.dataSource.transaction(async (manager) => {
       // UPDATE ... RETURNING through TypeORM yields [rows, count], so select from a CTE.
       const [invitation] = await manager.query<{ projectId: string; role: EditableRole }[]>(

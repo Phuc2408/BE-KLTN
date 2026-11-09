@@ -1,8 +1,13 @@
-import { Controller, Get, Global, Module, type OnApplicationShutdown } from '@nestjs/common';
+import { Global, Module, type OnApplicationShutdown } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import projectDataSource from './database/data-source';
+import { FilesModule } from './modules/files/files.module';
+import { HealthModule } from './modules/health/health.module';
+import { InternalModule } from './modules/internal/internal.module';
 import { ProjectsModule } from './modules/projects/projects.module';
+import { SharingModule } from './modules/sharing/sharing.module';
 
+/** One TypeORM `DataSource` for the whole service; queries are plain SQL. */
 @Global()
 @Module({
   providers: [
@@ -18,19 +23,14 @@ class DatabaseModule implements OnApplicationShutdown {
   }
 }
 
-@Controller('health')
-class HealthController {
-  constructor(private readonly dataSource: DataSource) {}
-
-  @Get()
-  async check(): Promise<{ status: 'ok'; database: 'up' }> {
-    await this.dataSource.query('SELECT 1');
-    return { status: 'ok', database: 'up' };
-  }
-}
-
 @Module({
-  imports: [DatabaseModule, ProjectsModule],
-  controllers: [HealthController],
+  imports: [
+    DatabaseModule,
+    ProjectsModule,
+    FilesModule,
+    SharingModule,
+    InternalModule,
+    HealthModule,
+  ],
 })
 export class AppModule {}

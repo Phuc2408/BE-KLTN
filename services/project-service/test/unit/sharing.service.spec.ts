@@ -1,17 +1,17 @@
-import type { CurrentUser } from '../src/modules/projects/access-token.guard';
-import type { ProjectRole, ProjectRow } from '../src/modules/projects/projects.repository';
-import type { ProjectsService } from '../src/modules/projects/projects.service';
+import type { AuthenticatedUser } from '../../src/shared/auth/current-user.decorator';
+import type { ProjectRole, ProjectRow } from '../../src/modules/projects/projects.repository';
+import type { ProjectsService } from '../../src/modules/projects/projects.service';
 import type {
   InvitationRow,
   MemberRow,
   SharingRepository,
-} from '../src/modules/projects/sharing.repository';
-import { SharingService } from '../src/modules/projects/sharing.service';
-import { ApiException } from '../src/shared/http';
+} from '../../src/modules/sharing/sharing.repository';
+import { SharingService } from '../../src/modules/sharing/sharing.service';
+import { ApiException } from '../../src/shared/http';
 
 const PROJECT_ID = 'a1b2c3d4-1111-4111-8111-111111111111';
 const MEMBER_ID = 'c3d4e5f6-3333-4333-8333-333333333333';
-const INVITEE: CurrentUser = {
+const INVITEE: AuthenticatedUser = {
   id: 'e5f6a7b8-2222-4222-8222-222222222222',
   name: 'Invitee',
   email: 'invitee@example.com',

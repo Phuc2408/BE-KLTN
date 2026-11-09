@@ -1,15 +1,15 @@
 import { Readable } from 'node:stream';
-import type { AssetStorage } from '../src/modules/projects/asset-storage';
-import type { FileRow, FilesRepository } from '../src/modules/projects/files.repository';
-import { FilesService } from '../src/modules/projects/files.service';
+import type { AssetStorage } from '../../src/modules/projects/asset-storage';
+import type { FileRow, FilesRepository } from '../../src/modules/files/files.repository';
+import { FilesService } from '../../src/modules/files/files.service';
 import type {
   ProjectRole,
   ProjectRow,
   ProjectsRepository,
   ProjectStatus,
-} from '../src/modules/projects/projects.repository';
-import { ProjectsService } from '../src/modules/projects/projects.service';
-import { ApiException } from '../src/shared/http';
+} from '../../src/modules/projects/projects.repository';
+import { ProjectsService } from '../../src/modules/projects/projects.service';
+import { ApiException } from '../../src/shared/http';
 
 const PROJECT_ID = 'a1b2c3d4-1111-4111-8111-111111111111';
 const USER_ID = 'e5f6a7b8-2222-4222-8222-222222222222';

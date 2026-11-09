@@ -1,8 +1,8 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { ApiException } from '../../shared/http';
-import type { CurrentUser } from './access-token.guard';
-import { ANY_ROLE, OWNER, ProjectsService, UUID_PATTERN } from './projects.service';
+import type { AuthenticatedUser } from '../../shared/auth/current-user.decorator';
+import { ANY_ROLE, OWNER, ProjectsService, UUID_PATTERN } from '../projects/projects.service';
 import type { EditableRole } from './sharing.dto';
 import { SharingRepository, type InvitationRow, type MemberRow } from './sharing.repository';
 
@@ -61,7 +61,7 @@ export class SharingService {
 
   async invite(
     projectId: string,
-    user: CurrentUser,
+    user: AuthenticatedUser,
     email: string,
     role: EditableRole,
   ): Promise<unknown> {
@@ -113,7 +113,7 @@ export class SharingService {
 
   async respond(
     token: string,
-    user: CurrentUser,
+    user: AuthenticatedUser,
     action: 'accepted' | 'declined',
   ): Promise<{ projectId: string; status: 'accepted' | 'declined' }> {
     const invitation = await this.requireInvitation(token);

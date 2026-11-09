@@ -1,25 +1,8 @@
-import {
-  createParamDecorator,
-  HttpStatus,
-  Injectable,
-  type CanActivate,
-  type ExecutionContext,
-} from '@nestjs/common';
+import { HttpStatus, Injectable, type CanActivate, type ExecutionContext } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import type { Request } from 'express';
-import { readEnv } from '../../shared/env';
-import { ApiException } from '../../shared/http';
-
-/** The caller, as described by the access token. */
-export interface CurrentUser {
-  id: string;
-  name: string;
-  email: string;
-}
-
-interface AuthenticatedRequest extends Request {
-  user: CurrentUser;
-}
+import { readEnv } from '../env';
+import { ApiException } from '../http';
+import type { AuthenticatedRequest } from './current-user.decorator';
 
 interface AccessTokenClaims {
   sub?: string;
@@ -63,8 +46,3 @@ export class AccessTokenGuard implements CanActivate {
     }
   }
 }
-
-export const CurrentUser = createParamDecorator(
-  (_data: unknown, context: ExecutionContext): CurrentUser =>
-    context.switchToHttp().getRequest<AuthenticatedRequest>().user,
-);

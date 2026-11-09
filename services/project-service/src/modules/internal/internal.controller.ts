@@ -1,6 +1,6 @@
 import { Body, Controller, Get, HttpCode, Param, Put, UseGuards } from '@nestjs/common';
 import { CompileResultRequestDto } from './internal.dto';
-import { InternalTokenGuard } from './internal-token.guard';
+import { InternalTokenGuard } from './guards/internal-token.guard';
 import { InternalService } from './internal.service';
 
 /** Mounted outside the /api prefix, which is all the gateway proxies. */
