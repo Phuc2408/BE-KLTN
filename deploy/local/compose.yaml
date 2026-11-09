@@ -17,6 +17,10 @@ services:
       COMPILE_SERVICE_URL: http://compile-api:3003
       AI_SERVICE_URL: http://ai-service:3004
       AI_PROXY_TIMEOUT_MS: ${AI_PROXY_TIMEOUT_MS:-120000}
+      # Academic revision runs on the host, outside Compose; see deploy/local/README.md.
+      REVISION_URL: ${REVISION_URL:-http://host.docker.internal:8100}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "127.0.0.1:${API_GATEWAY_PORT:?API_GATEWAY_PORT is required}:3000"
     depends_on:

@@ -29,7 +29,8 @@ this gateway, never an internal service or MinIO directly. The internal AI servi
 implements `POST /ai/detect` and `POST /ai/detect-file`. Other research modules
 remain reserved and return `503 DEPENDENCY_UNAVAILABLE`. Its real RIVF result
 replaces the previously reserved mock-only detection DTO; the FE renders the
-estimation, decision and HMM units directly.
+estimation, decision and HMM units directly. `/ai/revisions` is served by a separate
+academic revision service behind the gateway, not by the detector.
 
 In the current FE, only `/conferences`, `/papers` and `/notifications` are
 intercepted by a browser mock outside full mock mode. Both AI detector routes

@@ -1,15 +1,21 @@
 # API gateway
 
 The frontend's single entry point at `http://localhost:3000/api`. It owns no
-data; all logic is in `src/gateway.ts`.
+data; routing and authentication are in `src/gateway.ts`.
 
 - **Routing** by path prefix: `/api/auth`, `/api/users`, `/api/admin` go to the
   identity service; `/api/projects` and `/api/invitations` to the project
   service. `/api/projects/{projectId}/compilations[/...]` is matched first and
-  goes to compile-service. `/api/ai` and `/api/research` go to the internal
-  `ai-service` via `AI_SERVICE_URL` (legacy `AI_RESEARCH_SERVICE_URL` is a
-  fallback). Detection is implemented; other research modules answer 503. An unknown
-  prefix answers `404 ROUTE_NOT_FOUND`.
+  goes to compile-service. `/api/ai/revisions` is matched before `/api/ai` and goes
+  to the academic revision service via `REVISION_URL`. `/api/ai` and `/api/research`
+  go to the internal `ai-service` via `AI_SERVICE_URL` (legacy
+  `AI_RESEARCH_SERVICE_URL` is a fallback). Detection is implemented; other research
+  modules answer 503. An unknown prefix answers `404 ROUTE_NOT_FOUND`.
+- **Academic revision** (`src/revisions.ts`): the service has no authentication and
+  no notion of users, so the gateway is its only access control. Unlike the other
+  routes it does not forward responses untouched: it wraps them in the contract
+  envelope, maps service errors to contract codes, and signs job ids with the user
+  id, so a job stays private to the user who created it.
 - **Authentication**: every route except the contract's public ones needs a
   valid access token (`401 AUTH_ACCESS_TOKEN_INVALID`); `/api/admin` also needs
   the admin role (`403 ADMIN_REQUIRED`). Public routes ignore tokens, because

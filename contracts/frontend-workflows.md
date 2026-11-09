@@ -235,3 +235,36 @@ normalized `text`; it does not provide the mock `overallScore/sentences` or rewr
 suggestions. FE renders the normalized text itself; source edits mark results
 stale, and changing the active file cancels/discards an outstanding scan.
 Current active Research Assistant issues no plagiarism/report/figure request.
+
+## Academic revision
+
+Backend routes are implemented; the FE does not call them yet. A job can take
+minutes, so the flow is asynchronous:
+
+1. `POST /ai/revisions` with `{ text }` answers `202` at once with the job `id` and
+   its `sentences`, each with UTF-16 `start`/`end` offsets into the submitted text.
+2. Read `GET /ai/revisions/{jobId}/events` with `fetch`, because `EventSource` cannot
+   send the `Authorization` header, or poll `GET /ai/revisions/{jobId}`. Each `result`
+   event carries one sentence; sentences most worth revising arrive first, not in
+   document order. After a dropped connection, reconnect with `Last-Event-ID`.
+3. `DELETE /ai/revisions/{jobId}` cancels the sentences not yet started.
+4. `POST /ai/revisions/feedback` with `proposal_id` and `action` when the writer
+   accepts, rejects or edits a proposal.
+
+| `status` | Show |
+|---|---|
+| `proposed` | `proposal` and `diff` for the writer to decide, with `checks.warnings` |
+| `unchanged`, `rejected`, `skipped` | Nothing |
+| `error` | Sentence unchanged; may offer a retry |
+
+- **Send prose, not LaTeX source.** The service does not parse LaTeX. Given raw source
+  in a local test, it split a sentence inside `$...$`, joined a `\section` heading to
+  the next sentence, and returned proposals without that heading or a `$`, so applying
+  them would damage the document. Extracting prose from the editor and mapping
+  proposals back to the source is still open integration work.
+- **Never apply a proposal automatically.** Blind evaluation still found about 2-4
+  harmful proposals per 100 sentences, so the writer must approve each one.
+- **`p_revise` is for ordering only.** It is not a safety signal.
+- The job `id` is opaque and valid only for the user who created it. Do not parse it.
+- Jobs do not survive a service restart: treat `404 AI_REVISION_NOT_FOUND` on a known
+  job as lost and offer to run it again.

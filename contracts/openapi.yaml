@@ -681,6 +681,108 @@ paths:
         '422': {$ref: '#/components/responses/UnprocessableEntity'}
         '429': {$ref: '#/components/responses/TooManyRequests'}
         '503': {$ref: '#/components/responses/ServiceUnavailable'}
+  /ai/revisions:
+    post:
+      tags: [AI]
+      operationId: createRevisionJob
+      description: >-
+        Starts an academic revision job over plain English prose and returns at once;
+        results arrive sentence by sentence through the job or its event stream.
+        Proposals are for the writer to review: nothing edits the source. LaTeX is not
+        extracted, so send prose rather than markup. Limits are 20,000 characters and
+        200 sentences. Jobs live in one process for an hour after finishing, and a
+        service restart loses them.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/RevisionCreateRequest'}
+      responses:
+        '202':
+          description: Job accepted
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RevisionCreatedResponse'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '413': {$ref: '#/components/responses/PayloadTooLarge'}
+        '429': {$ref: '#/components/responses/TooManyRequests'}
+        '503': {$ref: '#/components/responses/ServiceUnavailable'}
+  /ai/revisions/feedback:
+    post:
+      tags: [AI]
+      operationId: sendRevisionFeedback
+      description: >-
+        Records that the writer accepted, rejected or edited a proposal. Text fields
+        are stored only if consent_store_text is true and the deployment enables it.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/RevisionFeedbackRequest'}
+      responses:
+        '202':
+          description: Feedback recorded
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RevisionFeedbackResponse'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '503': {$ref: '#/components/responses/ServiceUnavailable'}
+  /ai/revisions/{jobId}:
+    parameters:
+      - $ref: '#/components/parameters/JobId'
+    get:
+      tags: [AI]
+      operationId: getRevisionJob
+      description: The job so far. Use this to poll instead of the event stream.
+      responses:
+        '200':
+          description: Job and the results available so far
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RevisionJobResponse'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {$ref: '#/components/responses/ServiceUnavailable'}
+    delete:
+      tags: [AI]
+      operationId: cancelRevisionJob
+      description: Cancels the sentences not yet started; running sentences finish.
+      responses:
+        '200':
+          description: Cancellation requested
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RevisionCancelResponse'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {$ref: '#/components/responses/ServiceUnavailable'}
+  /ai/revisions/{jobId}/events:
+    parameters:
+      - $ref: '#/components/parameters/JobId'
+    get:
+      tags: [AI]
+      operationId: streamRevisionJob
+      description: >-
+        Server-sent events: `result` with a RevisionSentenceResult for each sentence,
+        most useful first, then `done` with a RevisionDone. Read it with fetch, because
+        EventSource cannot send the Authorization header. To resume, send the last
+        event's id as Last-Event-ID.
+      parameters:
+        - name: Last-Event-ID
+          in: header
+          required: false
+          schema: {type: string}
+      responses:
+        '200':
+          description: Event stream
+          content:
+            text/event-stream:
+              schema: {type: string}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {$ref: '#/components/responses/ServiceUnavailable'}
   /research/review:
     post:
       tags: [Research]
@@ -1403,6 +1505,134 @@ components:
         success: {type: boolean, const: true}
         message: {type: string}
         data: {$ref: '#/components/schemas/AiDetectionResult'}
+
+    RevisionCreateRequest:
+      type: object
+      required: [text]
+      properties:
+        text: {type: string, minLength: 1, maxLength: 20000, description: Plain English prose.}
+    RevisionJobStatus: {type: string, enum: [queued, running, done, failed, cancelled]}
+    RevisionSentence:
+      type: object
+      required: [index, paragraph_index, text, start, end]
+      properties:
+        index: {type: integer, minimum: 0}
+        paragraph_index: {type: integer, minimum: 0}
+        text: {type: string}
+        start: {type: integer, minimum: 0, description: UTF-16 offset into the submitted text.}
+        end: {type: integer, minimum: 0, description: Exclusive UTF-16 offset into the submitted text.}
+    RevisionChecks:
+      type: object
+      required: [nli_forward, nli_backward, accepted, failed_rules, warnings]
+      properties:
+        nli_forward: {type: [number, 'null']}
+        nli_backward: {type: [number, 'null']}
+        accepted: {type: [boolean, 'null']}
+        failed_rules: {type: array, items: {type: string}}
+        warnings: {type: array, items: {type: string}, description: Show these to the writer; they never block a proposal.}
+    RevisionSentenceResult:
+      allOf:
+        - $ref: '#/components/schemas/RevisionSentence'
+        - type: object
+          required: [status, proposal, proposal_id, diff, p_revise, flagged, reason, checks, salvaged]
+          properties:
+            status:
+              type: string
+              enum: [proposed, rejected, unchanged, skipped, error]
+              description: >-
+                proposed has a verified proposal to show. rejected, unchanged and skipped
+                (outside 6-80 words) have nothing to show. error failed for this sentence only.
+            proposal: {type: [string, 'null'], description: Suggested sentence; never applied automatically.}
+            proposal_id: {type: [string, 'null'], description: Send this back with feedback.}
+            diff:
+              type: [array, 'null']
+              items:
+                type: array
+                minItems: 2
+                maxItems: 2
+                description: 'Pair of operation (equal, del or ins) and text.'
+                items: {type: string}
+            p_revise: {type: [number, 'null'], description: For ordering only; not a safety signal.}
+            flagged: {type: [boolean, 'null']}
+            reason: {type: [string, 'null']}
+            checks:
+              oneOf:
+                - $ref: '#/components/schemas/RevisionChecks'
+                - type: 'null'
+            salvaged: {type: boolean}
+    RevisionCreatedResponse:
+      type: object
+      required: [success, message, data]
+      properties:
+        success: {type: boolean, const: true}
+        message: {type: string}
+        data:
+          type: object
+          required: [id, status, total, sentences]
+          properties:
+            id: {type: string, description: Opaque job id valid only for the user who created the job.}
+            status: {$ref: '#/components/schemas/RevisionJobStatus'}
+            total: {type: integer, minimum: 0}
+            sentences: {type: array, items: {$ref: '#/components/schemas/RevisionSentence'}}
+    RevisionDone:
+      type: object
+      required: [status, error, total, completed]
+      properties:
+        status: {$ref: '#/components/schemas/RevisionJobStatus'}
+        error: {type: [string, 'null']}
+        total: {type: integer, minimum: 0}
+        completed: {type: integer, minimum: 0}
+    RevisionJobResponse:
+      type: object
+      required: [success, message, data]
+      properties:
+        success: {type: boolean, const: true}
+        message: {type: string}
+        data:
+          allOf:
+            - $ref: '#/components/schemas/RevisionDone'
+            - type: object
+              required: [id, results]
+              properties:
+                id: {type: string}
+                results: {type: array, items: {$ref: '#/components/schemas/RevisionSentenceResult'}}
+    RevisionCancelResponse:
+      type: object
+      required: [success, message, data]
+      properties:
+        success: {type: boolean, const: true}
+        message: {type: string}
+        data:
+          type: object
+          required: [id, status, cancel_requested]
+          properties:
+            id: {type: string}
+            status: {$ref: '#/components/schemas/RevisionJobStatus'}
+            cancel_requested: {type: boolean, const: true}
+    RevisionFeedbackRequest:
+      type: object
+      required: [proposal_id, action]
+      properties:
+        proposal_id: {type: string, minLength: 8, maxLength: 64}
+        action: {type: string, enum: [accepted, rejected, edited]}
+        p_revise: {type: [number, 'null']}
+        flagged: {type: [boolean, 'null']}
+        consent_store_text: {type: boolean, default: false}
+        source: {type: [string, 'null'], maxLength: 4000}
+        proposal: {type: [string, 'null'], maxLength: 4000}
+        final_text: {type: [string, 'null'], maxLength: 4000}
+    RevisionFeedbackResponse:
+      type: object
+      required: [success, message, data]
+      properties:
+        success: {type: boolean, const: true}
+        message: {type: string}
+        data:
+          type: object
+          required: [stored, text_stored]
+          properties:
+            stored: {type: boolean}
+            text_stored: {type: boolean}
 
     FindingSeverity: {type: string, enum: [info, warning, critical]}
     ResearchTextRequest:
