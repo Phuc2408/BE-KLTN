@@ -40,13 +40,13 @@ export class AuthService {
     return { success: true, message: 'Account created', userId: account.id };
   }
 
-  async login(
-    email: string,
-    password: string,
-    context: ClientContext,
-  ): Promise<LoginResponseDto> {
+  async login(email: string, password: string, context: ClientContext): Promise<LoginResponseDto> {
     const account = await this.repository.findAccountByEmail(email.trim().toLowerCase());
-    if (!account || account.authProvider === 'ftisu' || !(await this.passwordHasher.verify(password, account.passwordHash))) {
+    if (
+      !account ||
+      account.authProvider === 'ftisu' ||
+      !(await this.passwordHasher.verify(password, account.passwordHash))
+    ) {
       throw new ApiException(
         'AUTH_INVALID_CREDENTIALS',
         'Email or password is incorrect',
@@ -77,10 +77,7 @@ export class AuthService {
     };
   }
 
-  async refresh(
-    currentRefreshToken: string,
-    context: ClientContext,
-  ): Promise<RefreshResponseDto> {
+  async refresh(currentRefreshToken: string, context: ClientContext): Promise<RefreshResponseDto> {
     const now = new Date();
     const refreshToken = this.tokens.generateOpaqueToken();
     const result = await this.repository.rotateRefreshSession({
@@ -133,10 +130,7 @@ export class AuthService {
     }
   }
 
-  async forgotPassword(
-    email: string,
-    context: ClientContext,
-  ): Promise<MessageResponseDto> {
+  async forgotPassword(email: string, context: ClientContext): Promise<MessageResponseDto> {
     const message = 'If that email exists, password reset instructions have been created';
     const account = await this.repository.findAccountByEmail(email.trim().toLowerCase());
     if (!account || account.authProvider === 'ftisu') return { success: true, message };

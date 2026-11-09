@@ -5,7 +5,6 @@ import { AccessTokenGuard } from '../auth/guards/access-token.guard';
 import { UpdateProfileRequestDto } from './dto/update-profile-request.dto';
 import type { UserProfileResponseDto } from './dto/user-profile-response.dto';
 import { UsersService } from './users.service';
-import { ApiException } from '../../shared/http/api-exception';
 
 @Controller('users')
 @UseGuards(AccessTokenGuard)
@@ -22,9 +21,6 @@ export class UsersController {
     @CurrentAccount() account: AccountOrmEntity,
     @Body() input: UpdateProfileRequestDto,
   ): Promise<UserProfileResponseDto> {
-    if (account.authProvider === 'ftisu') {
-      throw new ApiException('FTISU_PROFILE_MANAGED', 'Thông tin tài khoản này được quản lý tại FTISU LMS.', 409);
-    }
-    return this.usersService.updateProfile(account.id, input.firstName, input.lastName);
+    return this.usersService.updateProfile(account, input);
   }
 }

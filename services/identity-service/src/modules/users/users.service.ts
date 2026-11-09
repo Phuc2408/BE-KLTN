@@ -1,5 +1,7 @@
-import { Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable } from '@nestjs/common';
 import type { AccountOrmEntity } from '../../database/entities/account.orm-entity';
+import { ApiException } from '../../shared/http/api-exception';
+import type { UpdateProfileRequestDto } from './dto/update-profile-request.dto';
 import type { UserDto } from './dto/user.dto';
 import type { UserProfileResponseDto } from './dto/user-profile-response.dto';
 import { UsersRepository } from './users.repository';
@@ -13,16 +15,23 @@ export class UsersService {
   }
 
   async updateProfile(
-    accountId: string,
-    firstName: string,
-    lastName: string,
+    account: AccountOrmEntity,
+    input: UpdateProfileRequestDto,
   ): Promise<UserProfileResponseDto> {
-    const account = await this.repository.updateProfile(
-      accountId,
-      firstName.trim(),
-      lastName.trim(),
+    // FTISU owns the names of the accounts it manages and overwrites them on sign-in.
+    if (account.authProvider === 'ftisu') {
+      throw new ApiException(
+        'FTISU_PROFILE_MANAGED',
+        'Thông tin tài khoản này được quản lý tại FTISU LMS.',
+        HttpStatus.CONFLICT,
+      );
+    }
+    const updated = await this.repository.updateProfile(
+      account.id,
+      input.firstName.trim(),
+      input.lastName.trim(),
     );
-    return { success: true, message: 'Profile updated', data: toUserDto(account) };
+    return { success: true, message: 'Profile updated', data: toUserDto(updated) };
   }
 }
 
@@ -34,10 +43,14 @@ export function toUserDto(account: AccountOrmEntity): UserDto {
     last_name: account.lastName,
     email: account.email,
     role: account.role,
-    ...(account.authProvider === 'ftisu' ? {
-      authProvider: 'ftisu' as const,
-      ftisuRoles: account.ftisuRoles,
-      academicRole: account.ftisuRoles.includes('Lecturer') ? 'advisor' as const : 'student' as const,
-    } : {}),
+    ...(account.authProvider === 'ftisu'
+      ? {
+          authProvider: 'ftisu' as const,
+          ftisuRoles: account.ftisuRoles,
+          academicRole: account.ftisuRoles.includes('Lecturer')
+            ? ('advisor' as const)
+            : ('student' as const),
+        }
+      : {}),
   };
 }
