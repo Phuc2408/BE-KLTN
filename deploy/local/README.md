@@ -86,6 +86,31 @@ When model assets are outside the repository, configure `AI_MODEL_HOST_DIR`
 and `AI_CALIBRATION_HOST_DIR` in the local environment. Both mounts are read-only;
 missing directories cause an explicit mount failure rather than an empty model.
 
+## Academic revision
+
+The revision service ships as a Windows x64 bundle with its own Python, llama.cpp
+and models (about 10.4 GB), so it runs on the host rather than in Compose. It is
+separate from the RIVF detector: do not point `AI_MODEL_DIR` at it. The bundle is
+not in Git; `models/.gitignore` keeps it out.
+
+```powershell
+# Once: extract academic-revision-windows-x64.zip so models/academic-revision/ exists
+tar.exe -xf models/academic-revision-windows-x64.zip -C models
+.\models\academic-revision\run.ps1 --verify
+
+# Each time. --gpu-layers 99 uses Vulkan; 0 forces CPU.
+.\models\academic-revision\run.ps1 --gpu-layers 99
+Invoke-RestMethod http://127.0.0.1:8100/readyz
+```
+
+Models take about 30 seconds to load; until then the routes answer
+`503 DEPENDENCY_UNAVAILABLE`. The gateway reaches the service at
+`REVISION_URL`, by default `http://host.docker.internal:8100`.
+
+**Keep the default `--host 127.0.0.1`.** The service has no authentication, so
+`--host 0.0.0.0` lets anyone on the network read jobs and use the model. Docker
+Desktop reaches a loopback service through `host.docker.internal` without it.
+
 ## Persistence and reset
 
 Named volumes preserve data across ordinary restarts:

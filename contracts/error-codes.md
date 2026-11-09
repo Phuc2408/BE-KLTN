@@ -19,6 +19,7 @@ should branch on `code`, not localized `message` text.
 | 404 | `MEMBER_NOT_FOUND` | Member is not part of the scoped project. |
 | 404 | `INVITATION_NOT_FOUND` | Invitation token or invitation ID is unknown. |
 | 404 | `COMPILE_JOB_NOT_FOUND` | Compile job is unknown in the scoped project. |
+| 404 | `AI_REVISION_NOT_FOUND` | Revision job is unknown, expired, lost to a service restart, or belongs to another user. |
 | 404 | `ROUTE_NOT_FOUND` | Gateway only: no service owns the requested path. |
 | 409 | `EMAIL_ALREADY_EXISTS` | Registration email is already registered. |
 | 409 | `ACCOUNT_STATE_CONFLICT` | Account status change is not allowed, e.g. an administrator banning themselves. |
@@ -36,6 +37,7 @@ should branch on `code`, not localized `message` text.
 | 423 | `ACCOUNT_BANNED` | Account is banned, optionally until a supplied time. |
 | 429 | `RATE_LIMITED` | Caller exceeded endpoint quota; honor `Retry-After`. |
 | 429 | `AI_BUSY` | This detector instance is already analyzing a document; retry after one second. |
+| 429 | `AI_REVISION_BUSY` | The revision service has too many active jobs; honor `Retry-After`. |
 | 500 | `INTERNAL_ERROR` | Unexpected error; include `requestId`, never internal stack details. |
 | 503 | `DEPENDENCY_UNAVAILABLE` | A backend service, or a compile, AI, storage, or realtime dependency, is unavailable or not deployed. |
 

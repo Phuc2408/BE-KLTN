@@ -107,6 +107,8 @@ describe('API gateway', () => {
     ['an unknown path', '/api/nope', 404, 'ROUTE_NOT_FOUND'],
     ['a service not deployed', '/api/projects', 503, 'DEPENDENCY_UNAVAILABLE'],
     ['a service that is down', '/api/ai/unavailable', 503, 'DEPENDENCY_UNAVAILABLE'],
+    // REVISION_URL is unset: this must not fall through to AI_SERVICE_URL.
+    ['revision without its service', '/api/ai/revisions', 503, 'DEPENDENCY_UNAVAILABLE'],
   ])('answers %s with the contract error', async (_case, path, status, code) => {
     const res = await http()
       .get(path)

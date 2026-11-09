@@ -11,6 +11,8 @@ import {
   proxyEventsPlugin,
   type RequestHandler,
 } from 'http-proxy-middleware';
+import { sendError } from './errors';
+import { createRevisionHandler } from './revisions';
 
 /*
  * Mỗi request từ frontend đi qua các bước theo thứ tự:
@@ -38,7 +40,7 @@ interface ServiceRoute {
   /** `true` nếu path thuộc service này. Bảng route được xét từ trên xuống, route đầu tiên khớp sẽ thắng. */
   matches: (path: string) => boolean;
   /** `null` nghĩa là service chưa được triển khai. */
-  proxy: RequestHandler | null;
+  proxy: ((req: Request, res: Response, next: NextFunction) => Promise<void>) | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -88,6 +90,7 @@ export function configureGateway(app: NestExpressApplication): void {
       if (req.path.startsWith('/api/admin') && user.role !== 'admin') {
         return sendError(res, 403, 'ADMIN_REQUIRED', 'Administrator access is required');
       }
+      res.locals.userId = user.sub;
     }
 
     // Bước 5: chuyển tiếp sang service
@@ -124,6 +127,9 @@ function buildServiceRoutes(): ServiceRoute[] {
     Number(process.env.AI_PROXY_TIMEOUT_MS ?? 120_000),
   );
   const compile = createOptionalProxy(process.env.COMPILE_SERVICE_URL);
+  const revisions = process.env.REVISION_URL
+    ? createRevisionHandler(process.env.REVISION_URL, readEnv('JWT_ACCESS_SECRET'))
+    : null;
 
   return [
     { matches: startsWith('/api/auth'), proxy: identity },
@@ -133,6 +139,8 @@ function buildServiceRoutes(): ServiceRoute[] {
     { matches: (path) => COMPILATIONS.test(path), proxy: compile },
     { matches: startsWith('/api/projects'), proxy: project },
     { matches: startsWith('/api/invitations'), proxy: project },
+    // Phải đứng trước /api/ai: revision là service riêng, không nằm trong ai-service
+    { matches: startsWith('/api/ai/revisions'), proxy: revisions },
     { matches: startsWith('/api/ai'), proxy: aiResearch },
     { matches: startsWith('/api/research'), proxy: aiResearch },
   ];
@@ -178,14 +186,14 @@ function createJwtVerifier(): JwtService {
 async function verifyToken(
   jwt: JwtService,
   authorizationHeader: string | undefined,
-): Promise<{ role?: string } | null> {
+): Promise<{ role?: string; sub?: string } | null> {
   if (!authorizationHeader?.startsWith('Bearer ')) {
     return null;
   }
 
   const token = authorizationHeader.slice('Bearer '.length);
   try {
-    const claims = await jwt.verifyAsync<{ typ?: string; role?: string }>(token);
+    const claims = await jwt.verifyAsync<{ typ?: string; role?: string; sub?: string }>(token);
     return claims.typ === 'access' ? claims : null; // chỉ nhận access token, không nhận loại khác
   } catch {
     return null; // sai chữ ký, hết hạn, sai issuer...
@@ -253,15 +261,4 @@ function readEnv(name: string): string {
     throw new Error(`${name} is required`);
   }
   return value;
-}
-
-/** Trả lỗi theo format `ErrorResponse` của contract. */
-function sendError(res: ServerResponse, status: number, code: string, message: string): void {
-  if (res.headersSent) {
-    res.destroy(); // đã gửi dở dữ liệu thì không thể trả lỗi nữa, chỉ có thể ngắt kết nối
-    return;
-  }
-  res.statusCode = status;
-  res.setHeader('content-type', 'application/json');
-  res.end(JSON.stringify({ success: false, code, message }));
 }
