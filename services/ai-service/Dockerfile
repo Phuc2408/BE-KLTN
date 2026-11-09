@@ -1,9 +1,10 @@
 FROM python:3.12-slim
 ARG TORCH_INDEX_URL=https://download.pytorch.org/whl/cpu
 WORKDIR /app
+# torch has its own layer, so editing requirements.txt does not download it again.
+RUN pip install --no-cache-dir torch==2.11.0 --index-url ${TORCH_INDEX_URL}
 COPY requirements.txt requirements-api.txt ./
-RUN pip install --no-cache-dir torch==2.11.0 --index-url ${TORCH_INDEX_URL} \
- && pip install --no-cache-dir -r requirements.txt \
+RUN pip install --no-cache-dir -r requirements.txt \
  && useradd --system --uid 10001 --create-home ai
 COPY --chown=ai:ai ai_service ./ai_service
 USER ai
