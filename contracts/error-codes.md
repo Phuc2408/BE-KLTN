@@ -45,19 +45,37 @@ should branch on `code`, not localized `message` text.
 contain passwords, bearer/refresh/reset/invitation tokens, database errors,
 stack traces, filesystem paths, or cloud credentials.
 
-## Frontend mock compatibility
+## Conference codes
 
-FE implementation reviewed: 2026-10-30. The conference/paper/notification mock
-currently returns `{ success: false, message }` on failure, without a stable
-`code` or `requestId`. Store errors carry HTTP 403 for forbidden operations and
-404 for missing resources; other thrown validation/state errors default to 400.
-These are browser-mock behaviors, not additions to the stable backend code table.
+project-service returns these codes for the conference, paper and notification
+routes. Their `message` is Vietnamese and shown to the user as is. Add them to
+OpenAPI together with the conference operations.
 
-When implementing those APIs, extend `ErrorResponse`/OpenAPI and define stable
-codes for conference access, missing conference/paper/version/attachment,
-deadline/page-limit violations, invalid workflow state and invalid invite code.
-Do not present new code names as implemented until the schema and service agree.
-Production validation must not trust client-provided PDF page counts.
+| HTTP | Code | Meaning |
+|---:|---|---|
+| 400 | `VALIDATION_FAILED` | Invalid settings, deadline, page limit, group name, comment or image type, or a missing PDF. |
+| 403 | `CONFERENCE_FORBIDDEN` | Caller is outside the conference or group, sees another group's paper, or lacks the advisor/student/author role, or project edit rights, for the operation. |
+| 404 | `CONFERENCE_NOT_FOUND` | Conference ID is unknown or not a UUID. |
+| 404 | `GROUP_NOT_FOUND` | Group is unknown in the scoped conference. |
+| 404 | `PAPER_NOT_FOUND` | Paper is unknown. |
+| 404 | `VERSION_NOT_FOUND` | Version, or its stored PDF, is unknown for the paper. |
+| 404 | `COMMENT_NOT_FOUND` | Comment is unknown for the paper. |
+| 404 | `ATTACHMENT_NOT_FOUND` | Comment image, or its stored bytes, is unknown for the paper. |
+| 404 | `INVITE_NOT_FOUND` | Join code is unknown or was regenerated. |
+| 409 | `ALREADY_IN_GROUP` | The student, or someone being added, is already in a group of the conference. |
+| 409 | `GROUP_NAME_TAKEN` | Another group of the conference has that name, ignoring case. |
+| 409 | `GROUP_HAS_PAPERS` | A group with papers cannot be deleted. |
+| 409 | `NO_GROUP` | A student needs a group before adding a paper. |
+| 409 | `PROJECT_ALREADY_PAPER` | The project is already a paper. |
+| 409 | `PAPER_STATE_CONFLICT` | Review without a submitted version, completion before approval, or a version after completion. |
+| 409 | `DEADLINE_PASSED` | The conference deadline has passed. |
+| 413 | `UPLOAD_TOO_LARGE` | A PDF over 25 MiB or an image over 5 MiB. |
+| 422 | `INVALID_PDF` | The uploaded file is not a PDF. |
+| 422 | `PAGE_LIMIT_EXCEEDED` | The PDF has more pages than the conference allows. |
+
+The FE mock (`NEXT_PUBLIC_USE_MOCK=true`) still returns `{ success: false, message }`
+without these codes: 403 for forbidden operations, 404 for missing resources and
+400 otherwise.
 
 ZIP extraction/validation errors occur locally before project creation and have
 no HTTP status/code. Upload failures use existing project/file/asset errors.

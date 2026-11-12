@@ -1,6 +1,6 @@
 # Frontend endpoint matrix
 
-Last updated: 2026-10-30
+Last updated: 2026-11-12
 
 Checked against current `FE-KLTN` service calls, hooks, transport routing and UI.
 Backend status describes checked-in contracts/service routing, not a live
@@ -31,9 +31,9 @@ The canonical project/file/compile migration is complete in the FE.
 | Academic revision | `POST /ai/revisions`, `GET`/`DELETE /ai/revisions/{jobId}`, `GET /ai/revisions/{jobId}/events`, `POST /ai/revisions/feedback` | Implemented by gateway and host revision service | No FE integration yet. Backend returns proposals for the writer to review and never edits the source. See [workflow](frontend-workflows.md#academic-revision). |
 | Review, Guideline, Reference | Reserved `/research/review`, `/research/guideline`, `/research/references` | Not implemented | Calls local `mockResearchService` directly, not HTTP; Guideline reads PDF metadata only. |
 | Removed research modules | Reserved `/research/plagiarism`, `/research/figures`; no report request | No active FE integration | **Đạo văn**, **Báo cáo**, **Hình** removed from navigation, overview and run-all; old components/reserved schemas may remain. |
-| Conferences | `/conferences` and settings/member/invite-code routes | No gateway ownership/OpenAPI operations yet | FE screens/services implemented; intercepted by mock in both modes. See [conference contract](frontend-workflows.md#conference-review-workflow). |
-| Paper review | `/conferences/{conferenceId}/papers`, `/papers/*` | No gateway ownership/OpenAPI operations yet | Mock-backed project attachment, PDF versions, pinned comments/images, decisions and completion. |
-| Notifications | `GET /notifications`, `POST /notifications/read` | No gateway ownership/OpenAPI operations yet | Mock-backed bell polls every 30 seconds and on focus; recipient-specific read state. |
+| Conferences | `/conferences`, settings/member/invite-code and `/conferences/{id}/groups/*` routes | Implemented by project-service, routed by the gateway; OpenAPI operations pending | Real mode calls the gateway. Advisors create conferences and groups; students join by conference or group link. See [conference contract](frontend-workflows.md#conference-review-workflow). |
+| Paper review | `/conferences/{conferenceId}/papers`, `/papers/*` | Implemented by project-service; PDFs and comment images in MinIO; OpenAPI operations pending | Project attachment, PDF versions, pinned comments/images, decisions and completion. |
+| Notifications | `GET /notifications`, `POST /notifications/read` | Implemented by project-service (in-app only, no e-mail) | Bell polls every 30 seconds and on focus; recipient-specific read state. |
 
 ## Compile flow already used by the FE
 
@@ -53,16 +53,14 @@ temporary object URL. Revoke that URL when the preview changes or unmounts.
 ## Transport and remaining integration work
 
 - With `NEXT_PUBLIC_USE_MOCK=true`, all `clientApi` requests use the mock.
-  Otherwise only `/conferences`, `/papers` and
-  `/notifications` calls are intercepted; the rest use the gateway.
+  Otherwise every `clientApi` request, conferences included, uses the gateway.
 - Review, Guideline and Reference call local mock functions independently of
   transport mode. Their retained UI must still be connected to research HTTP APIs.
 - Axios unwraps `response.data` once. Profile/AI retain `{ success, message, data }`;
   project/conference/paper/notification operations return their typed bodies directly.
-- [frontend-workflows.md](frontend-workflows.md) records the new FE DTOs,
-  academic roles and workflow rules. Add these pending operations/schemas to
-  OpenAPI before backend/client generation; they are not deployed API claims.
-- Replace pending-endpoint interception only when each backend is ready.
-  Implement collaboration-service before configuring the realtime URL.
-- Normalize conference mock errors to `ErrorResponse` during backend integration;
-  see [error-codes.md](error-codes.md#frontend-mock-compatibility).
+- [frontend-workflows.md](frontend-workflows.md) records the conference DTOs,
+  academic roles and workflow rules. Add the conference, paper and notification
+  operations to OpenAPI before client generation.
+- Implement collaboration-service before configuring the realtime URL.
+- Conference errors use `ErrorResponse` with the codes in
+  [error-codes.md](error-codes.md#conference-codes).
