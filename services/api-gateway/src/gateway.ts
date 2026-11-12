@@ -173,6 +173,10 @@ function buildServiceRoutes(): ServiceRoute[] {
     { matches: (path) => COMPILATIONS.test(path), proxy: compile },
     { matches: startsWith('/api/projects'), proxy: project },
     { matches: startsWith('/api/invitations'), proxy: project },
+    // Hội nghị, bài nộp và thông báo cũng do project-service xử lý
+    { matches: startsWith('/api/conferences'), proxy: project },
+    { matches: startsWith('/api/papers'), proxy: project },
+    { matches: startsWith('/api/notifications'), proxy: project },
     // Phải đứng trước /api/ai: revision là service riêng, không nằm trong ai-service
     { matches: startsWith('/api/ai/revisions'), proxy: revisions },
     { matches: startsWith('/api/ai'), proxy: aiResearch },

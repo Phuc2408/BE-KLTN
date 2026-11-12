@@ -40,15 +40,18 @@ Rules and invariants:
 
 ## Conference academic-role extension
 
-FE implementation reviewed: 2026-10-30. This section records the policy already
-used by the FE/mock; conference endpoints still need OpenAPI schemas and backend
-implementation. `User.academicRole` is now supplied by FTISU profile mapping. Existing project membership rules
-above remain independent of conference roles.
+Reviewed: 2026-11-12. project-service enforces this policy, as does the FE mock;
+the conference endpoints still need OpenAPI schemas. `User.academicRole` is
+supplied by FTISU profile mapping. Existing project membership rules above
+remain independent of conference roles.
 
 `role: user|admin` is the account role. Optional `academicRole: student|advisor`
 is server-assigned; omission has student permissions. Users cannot assign it
-through name/profile updates. The account must have `academicRole: advisor` or
-`role: admin` to create a conference. Domain/email matching is only a mock fixture.
+through name/profile updates. identity-service puts both in the access token,
+where project-service reads them: an FTISU `Lecturer` is an `advisor`, every
+other FTISU account a `student`, and local accounts carry none. The account must
+have `academicRole: advisor` or `role: admin` to create a conference. Domain/email
+matching is only a mock fixture.
 
 | Conference capability | Conference advisor | Student/group member | Unrelated administrator |
 |---|---|---|---|
@@ -68,13 +71,13 @@ advisor may still have conference role `student` in a conference they did not cr
 Creating or joining a conference does not automatically grant access to its
 members' LaTeX projects.
 
-Backend integration must validate conference membership, paper-group visibility
-and project rights separately, including by-project lookups and binary downloads.
-The current mock by-project lookup lacks the full group-visibility check and must
-not become the backend authorization implementation. Invite codes are returned
-only to the advisor; regenerate invalidates the previous code. Conference invite
-codes and project invitation tokens are distinct mechanisms.
+The backend checks conference membership, paper-group visibility and project
+rights separately, including by-project lookups and binary downloads. Attaching a
+project as a paper requires the owner or editor role on it. A by-project lookup
+for a paper the caller cannot see answers all-null rather than 403. Invite codes
+are returned only to the advisor; regenerate invalidates the previous code.
+Conference invite codes and project invitation tokens are distinct mechanisms.
 
-PDF page counts must be computed server-side, and deadline enforcement needs an
-explicit conference timezone. See [frontend-workflows.md](frontend-workflows.md)
-for payloads, state transitions and mock limitations.
+The server counts PDF pages itself, and deadlines end at 23:59:59 Vietnam time
+(UTC+07:00). See [frontend-workflows.md](frontend-workflows.md) for payloads and
+state transitions.

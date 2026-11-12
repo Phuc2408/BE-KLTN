@@ -1,9 +1,9 @@
 # Project service
 
-NestJS service responsible for projects, their file tree, and project
-membership. It owns PostgreSQL database `project_db` and does not read another
-service's database. User ids come from access tokens issued by
-identity-service.
+NestJS service responsible for projects, their file tree, project membership,
+and the conference review workflow. It owns PostgreSQL database `project_db` and
+does not read another service's database. User ids, and the account and academic
+roles that conferences check, come from access tokens issued by identity-service.
 
 ## Endpoints
 
@@ -35,6 +35,12 @@ Implemented so far, matching `contracts/openapi.yaml`:
 - `POST /api/invitations/{token}/accept`
 - `POST /api/invitations/{token}/decline`
 - `GET /health`
+
+Conferences, their groups, papers and in-app notifications, under
+`/api/conferences`, `/api/papers` and `/api/notifications`, are described in
+[`contracts/frontend-workflows.md`](../../contracts/frontend-workflows.md#conference-review-workflow)
+until OpenAPI covers them. Paper PDFs and comment images are stored in the
+assets bucket under their version and attachment ids.
 
 Not yet implemented: collaboration endpoints.
 

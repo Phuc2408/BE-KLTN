@@ -1,15 +1,17 @@
 # Frontend workflow additions
 
-Last updated: 2026-10-30
+Last updated: 2026-11-12
 
 Checked against current FE service methods, types, UI and mock stores. Existing
-HTTP schemas remain in `openapi.yaml`. Conference operations below remain pending;
-optional `academicRole` is now supplied for FTISU-managed profiles. Paths are
+HTTP schemas remain in `openapi.yaml`. Conference operations below are served by
+project-service but not yet described in OpenAPI. Optional `academicRole` is
+supplied for FTISU-managed profiles and carried in the access token. Paths are
 relative to `/api`; body shapes are after Axios unwraps the HTTP response once.
 
 ## Source files
 
-- `FE-KLTN/src/lib/mock/adapter.ts`: mock/pending-endpoint routing.
+- `FE-KLTN/src/lib/mock/adapter.ts`: mock-mode routing.
+- `BE-KLTN/services/project-service/src/modules/conferences/`: conference backend.
 - `FE-KLTN/src/types/base.type.ts`, `src/lib/permissions.ts`: profile/permissions.
 - `FE-KLTN/src/features/projects/services/project-import.service.ts`: ZIP import.
 - `FE-KLTN/src/features/conferences/services/conference.service.ts`: HTTP calls.
@@ -79,9 +81,11 @@ is not an atomic backend transaction.
 
 ## Conference review workflow
 
-All 22 operations below are mock-backed, even with the real gateway selected.
-They do not yet exist in `openapi.yaml`. FE DTO definitions are in
-`src/features/conferences/types/conference.type.ts`.
+project-service implements the 32 operations below; the gateway routes
+`/conferences`, `/papers` and `/notifications` to it. They are not yet in
+`openapi.yaml`. FE DTO definitions are in
+`src/features/conferences/types/conference.type.ts`; the backend mirrors them in
+`src/modules/conferences/conference.types.ts`.
 
 ### Conference operations
 
@@ -89,14 +93,14 @@ They do not yet exist in `openapi.yaml`. FE DTO definitions are in
 |---|---|---|---|
 | GET | `/conferences` | — | `{ conferences: ConferenceSummary[] }` |
 | POST | `/conferences` | `ConferenceSettingsInput` plus `memberEmails: string[]` | `Conference` (201) |
-| GET | `/conferences/{conferenceId}` | — | `{ conference, papers, currentUserRole }` |
+| GET | `/conferences/{conferenceId}` | — | `{ conference, groups, papers, ungroupedEmails, currentUserRole }` |
 | PATCH | `/conferences/{conferenceId}` | `ConferenceSettingsInput` | `Conference` |
 | DELETE | `/conferences/{conferenceId}` | — | `{}` |
 | PUT | `/conferences/{conferenceId}/members` | `{ emails: string[] }` | `Conference` |
 | POST | `/conferences/{conferenceId}/invite-code` | — | `Conference` with new code |
 | GET | `/conferences/invites/{code}` | — | `ConferenceInvite` |
 | POST | `/conferences/invites/{code}/join` | — | `{ conferenceId }` |
-| POST | `/conferences/{conferenceId}/papers` | `{ projectId, title, groupName, memberEmails }` | `Paper` (201) |
+| POST | `/conferences/{conferenceId}/papers` | `{ projectId, title }` | `Paper` (201) |
 
 `ConferenceSettingsInput`:
 
@@ -116,29 +120,59 @@ They do not yet exist in `openapi.yaml`. FE DTO definitions are in
 `Conference` adds `id`, nullable `inviteCode`, `advisor: ConferencePerson`,
 `memberEmails: string[]` and `createdAt`. `ConferencePerson` is `{ id, name, email }`.
 `ConferenceSummary` adds `paperCount`, `pendingCount`, `approvedCount` and
-`currentUserRole: 'advisor' | 'student'`.
+`currentUserRole: 'advisor' | 'student'`; the counts cover the papers the caller
+can see.
 
-Creator becomes conference advisor; advisor access requires both matching
-creator ID and current account eligibility to create conferences. Other invited
-members have conference role `student`. Students receive `inviteCode: null`.
-Only the conference advisor manages settings/members/codes or deletes it.
-Regeneration invalidates the previous code. `PUT .../members` replaces the list;
-emails are trimmed, lowercased and deduplicated.
+The creator is the conference advisor while their account may still create
+conferences (see [authorization](authorization.md#conference-academic-role-extension)).
+Everyone else in it is a `student`, known by email so they can be added before
+they have an account. Students receive `inviteCode: null`. Only the advisor
+manages settings, members and codes, or deletes the conference. Regeneration
+invalidates the previous code. `PUT .../members` replaces the list; emails are
+trimmed, lowercased and deduplicated, and a removed student leaves their group.
+Deleting a conference removes its groups, papers, versions, comments and their
+stored files; the LaTeX projects stay.
 
-`ConferenceInvite` is `{ conferenceId, name, advisorName, deadline, alreadyMember }`.
-The current conference join page requires sign-in before lookup/join. This code
-is independent of project-sharing invitation tokens.
+`ConferenceInvite` is `{ conferenceId, name, advisorName, deadline, alreadyMember, groupName }`.
+A code is the conference's or one of its groups'; `groupName` is set for a group
+code, and joining through it also puts the caller in that group. The join page
+requires sign-in. These codes are independent of project-sharing invitation tokens.
 
 Creating a project from `templateContent` uses normal project creation and
 replaces/creates `main.tex`. It adds no new template endpoint and does not itself
 grant project membership to the conference advisor.
 
+### Group operations
+
+| Method | Path | Request | Success body |
+|---|---|---|---|
+| POST | `/conferences/{conferenceId}/groups` | `{ name }` | `ConferenceGroup` (201) |
+| PATCH | `/conferences/{conferenceId}/groups/{groupId}` | `{ name }` | `ConferenceGroup` |
+| DELETE | `/conferences/{conferenceId}/groups/{groupId}` | — | `{}` |
+| POST | `/conferences/{conferenceId}/groups/{groupId}/invite-code` | — | `ConferenceGroup` with new code |
+| POST | `/conferences/{conferenceId}/groups/{groupId}/members` | `{ emails: string[] }` | `ConferenceGroup` |
+| DELETE | `/conferences/{conferenceId}/groups/{groupId}/members/{email}` | — | `ConferenceGroup` |
+| POST | `/conferences/{conferenceId}/groups/{groupId}/remind` | `{ note? }` | `{ notified: number }` |
+
+`ConferenceGroup` is `{ id, conferenceId, name, memberEmails, inviteCode, createdAt }`;
+only the advisor receives `inviteCode`. A student is in at most one group per
+conference. The advisor creates empty groups; a student without a group may
+create one and is put in it. Group names are unique per conference, ignoring case.
+The advisor or a member renames a group or adds people; someone not yet in the
+conference joins it on the way, and someone in another group is refused. The
+advisor removes anyone from a group, a student only themselves. Only the advisor
+deletes a group, and only once it has no papers, regenerates its code, or sends a
+reminder. The advisor sees every group; a student only their own.
+
 ### Paper, version and comment operations
 
 | Method | Path | Request | Success body |
 |---|---|---|---|
+| GET | `/papers/links` | — | `{ links: PaperLink[] }` |
 | GET | `/papers/by-project/{projectId}` | — | `{ conference, paper, currentUserRole }`, all nullable |
 | GET | `/papers/{paperId}` | — | `{ conference, paper, currentUserRole }` |
+| PATCH | `/papers/{paperId}` | `{ title }` | `Paper` |
+| DELETE | `/papers/{paperId}` | — | `{}` |
 | POST | `/papers/{paperId}/versions` | Multipart `pdf: File`, `note`, optional `pageCount` | Updated `Paper` (201) |
 | GET | `/papers/{paperId}/versions/{versionId}/pdf` | — | PDF bytes/Blob |
 | POST | `/papers/{paperId}/comments` | Multipart fields below, repeated `images` | `PaperComment` (201) |
@@ -148,23 +182,34 @@ grant project membership to the conference advisor.
 | POST | `/papers/{paperId}/review` | `{ decision: 'changes_requested' \| 'approved', note }` | Updated `Paper` |
 | POST | `/papers/{paperId}/complete` | — | Updated `Paper` |
 
-`Paper` includes `id`, `conferenceId`, `projectId`, `title`, `groupName`,
-`memberEmails`, `status`, `versions`, `comments`, `history`, nullable
-`approvedVersionId`, `createdAt`, `updatedAt`. Current mock allows one paper per project.
+A student adds a paper from a project they own or edit; it belongs to their
+group, so creating one requires a group. A project is at most one paper.
+`PaperLink` is `{ projectId, paperId, paperTitle, status, conferenceId,
+conferenceName, groupName }` for every paper the caller can see. Members rename
+the paper. Removing a paper keeps its project; the group may remove it until it
+is approved, the advisor at any time. Deleting the project removes its paper.
+
+`Paper` includes `id`, `conferenceId`, `groupId`, `projectId`, `title`,
+`groupName`, `memberEmails` (the group's), `status`, `versions`, `comments`,
+`history`, nullable `approvedVersionId`, `createdAt`, `updatedAt`.
 
 `PaperVersion` includes `id`, increasing `number`, `fileName`, `size`, nullable
 `pageCount`, `note`, `submittedAt`, `submittedBy: ConferencePerson`. PDF bytes
-are fetched separately and are not embedded in the paper JSON.
+are fetched separately and are not embedded in the paper JSON. PDFs are at most
+25 MiB and must start with `%PDF-`. The server counts pages itself and uses the
+client's `pageCount` only for a PDF it cannot read.
 
 Comment fields: `versionId`, `page`, `x`, `y`, `text`, repeated multipart
 `images` (not a JSON image array). FormData scalar fields are strings.
 `page` is 1-based; `x`, `y` are fractions in `[0, 1]`. Non-empty text or an
-image is required; at most 4 images, 5 MiB each, image MIME types only.
+image is required; at most 4 images of 5 MiB each, PNG, JPEG, GIF or WebP only
+(no SVG, which can carry script).
 
 `PaperComment` adds `id`, `attachments`, `author`, `authorRole`, `createdAt`,
 `resolved` to the version/pin/text fields. Attachments are `{ id, name, mimeType, size }`.
-Visible participants can comment/resolve; only the author deletes a comment.
-Deletion also removes its attachment bytes in the mock.
+Visible participants can comment/resolve; only the author deletes a comment,
+which also removes its stored images. PDFs and images are served with
+`Content-Disposition: attachment`; the app reads them as blobs.
 
 ### States and access
 
@@ -172,18 +217,17 @@ Deletion also removes its attachment bytes in the mock.
 draft → submitted → changes_requested → submitted → approved → completed
 ```
 
-- Student-group submission appends a version. The mock permits resubmission
-  from any non-completed state, including `submitted`/`approved`, and clears approval.
-- Decisions require a submitted version. Only the conference advisor approves,
-  requests changes or completes a paper. Completion requires approval and is
-  idempotent; it is a separate POST after final download, not a side effect of GET.
+- A group member's submission appends a version, sets `submitted` and clears
+  any approval. It is allowed in every state but `completed`.
+- Decisions answer the latest version of a `submitted` paper. Only the conference
+  advisor approves, requests changes or completes a paper. Completion requires
+  approval and is idempotent; it is a separate POST after final download, not a
+  side effect of GET.
 - Students see their group's papers; the advisor sees conference papers.
   Admin role does not grant access to other advisors' conferences.
-- The mock rejects late/over-limit versions. `deadline: null` and `maxPages: null`
-  remove the respective constraints. Deadline ends at browser-local 23:59:59;
-  production must define the conference timezone explicitly.
-- Group emails are filtered against conference membership. The backend must
-  additionally verify project access when creating/attaching a paper.
+- Late and over-limit versions are refused. `deadline: null` and `maxPages: null`
+  remove the respective constraints. Submissions close at the end of the
+  deadline day in Vietnam time (UTC+07:00).
 - History: `{ id, type, at, by, note, versionNumber }`; types are `created`,
   `submitted`, `changes_requested`, `approved`, `completed`.
 
@@ -194,22 +238,17 @@ draft → submitted → changes_requested → submitted → approved → complet
 | GET | `/notifications` | — | `{ notifications: AppNotification[] }` |
 | POST | `/notifications/read` | `{ ids?: string[] }`; omit IDs to mark all | `{}` |
 
-`AppNotification` is `{ id, title, body, href, createdAt, read }`. Mock keeps up
-to 50 per recipient, covering invitations/joining, submissions, decisions and
-completion. Bell polls every 30 seconds and on window focus. These are in-app
-notifications; the mock does not send email.
+`AppNotification` is `{ id, title, body, href, createdAt, read }`. Notifications
+are addressed by email and cover invitations and joining, group changes,
+reminders, new papers, submissions, decisions, completion and removal. A caller
+reads and marks only their own. The bell polls every 30 seconds and on window
+focus. They are in-app only; no email is sent.
 
-### Backend work still required
+### Remaining work
 
-- Durable metadata and scoped PDF/image object storage. Mock uses localStorage
-  metadata and IndexedDB `fileVault` bytes, without cross-storage transactions.
-- Enforce conference, group and project permissions on every lookup/download.
-  Mock by-project lookup checks conference membership but lacks the full
-  paper-group filter; do not copy that as the backend authorization rule.
-- Validate PDF type, size, page count and content server-side. Mock trusts
-  optional client `pageCount`, so its page limit can be bypassed by omission.
-- Add conference operations/DTOs to OpenAPI before generation; `academicRole` is already optional on `User` for FTISU profiles.
-  Return stable backend errors instead of relying on localized mock messages.
+- Add the conference, group, paper and notification operations and DTOs to
+  OpenAPI before client generation.
+- Email delivery for notifications.
 
 ## Active Research Assistant scope
 

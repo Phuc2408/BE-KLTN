@@ -9,6 +9,8 @@ interface AccessTokenClaims {
   typ?: string;
   name?: string;
   email?: string;
+  role?: string;
+  academicRole?: string;
 }
 
 /**
@@ -35,7 +37,13 @@ export class AccessTokenGuard implements CanActivate {
       const claims = await this.jwt.verifyAsync<AccessTokenClaims>(token);
       if (claims.typ !== 'access' || !claims.sub) throw new Error('not an access token');
       // Tokens issued before the name claim existed carry no name; they expire within minutes.
-      request.user = { id: claims.sub, name: claims.name ?? '', email: claims.email ?? '' };
+      request.user = {
+        id: claims.sub,
+        name: claims.name ?? '',
+        email: claims.email ?? '',
+        role: claims.role,
+        academicRole: claims.academicRole,
+      };
       return true;
     } catch {
       throw new ApiException(

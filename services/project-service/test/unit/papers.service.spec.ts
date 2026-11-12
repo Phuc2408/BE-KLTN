@@ -1,0 +1,283 @@
+import type { ConferencesRepository } from '../../src/modules/conferences/conferences.repository';
+import type { NotificationsService } from '../../src/modules/conferences/notifications.service';
+import type { PapersRepository } from '../../src/modules/conferences/papers.repository';
+import {
+  isPastDeadline,
+  PapersService,
+  type UploadedFile,
+} from '../../src/modules/conferences/papers.service';
+import type { AssetStorage } from '../../src/modules/projects/asset-storage';
+import type { ProjectsService } from '../../src/modules/projects/projects.service';
+import { ApiException } from '../../src/shared/http';
+import {
+  ADVISOR,
+  CLASSMATE,
+  CONFERENCE_ID,
+  conferenceRow,
+  errorCode,
+  firstRecipients,
+  firstStoredId,
+  PAPER_ID,
+  paperDto,
+  paperRow,
+  PROJECT_ID,
+  STUDENT,
+  VERSION_ID,
+  world,
+  type World,
+} from './conference-fixtures';
+
+function setup(
+  state: World,
+  projectRole: 'owner' | 'editor' | 'viewer' | null = 'owner',
+): PapersService {
+  const projects = {
+    requireRole: jest.fn((_projectId: string, _userId: string, roles: string[]) =>
+      projectRole && roles.includes(projectRole)
+        ? Promise.resolve({ role: projectRole })
+        : Promise.reject(new ApiException('PROJECT_FORBIDDEN', 'forbidden', 403)),
+    ),
+  };
+  return new PapersService(
+    state.access,
+    state.conferences as unknown as ConferencesRepository,
+    state.papers as unknown as PapersRepository,
+    projects as unknown as ProjectsService,
+    state.notifications as unknown as NotificationsService,
+    state.storage as unknown as AssetStorage,
+  );
+}
+
+/** A PDF with `pages` page objects written in the open. */
+function pdf(pages: number): UploadedFile {
+  const body = Array.from({ length: pages }, () => '<< /Type /Page >>').join('\n');
+  const buffer = Buffer.from(`%PDF-1.4\n${body}\n%%EOF\n`, 'latin1');
+  return { originalname: 'bai.pdf', mimetype: 'application/pdf', size: buffer.length, buffer };
+}
+
+describe('PapersService', () => {
+  describe('create', () => {
+    it('attaches a project the student can edit to their group', async () => {
+      const state = world();
+
+      await setup(state, 'editor').create(
+        CONFERENCE_ID,
+        { projectId: PROJECT_ID, title: '  ' },
+        STUDENT,
+      );
+
+      expect(state.papers.create).toHaveBeenCalledWith(
+        {
+          conferenceId: CONFERENCE_ID,
+          groupId: 'c0000000-0000-4000-8000-000000000002',
+          projectId: PROJECT_ID,
+          title: 'Bài chưa đặt tên',
+        },
+        { id: STUDENT.id, name: STUDENT.name, email: STUDENT.email },
+      );
+    });
+
+    it('refuses the advisor, a student with no group, a project they cannot edit, and a project already used', async () => {
+      const input = { projectId: PROJECT_ID, title: 'Bài' };
+      expect(await errorCode(setup(world()).create(CONFERENCE_ID, input, ADVISOR))).toBe(
+        'CONFERENCE_FORBIDDEN',
+      );
+      expect(
+        await errorCode(setup(world({ groups: [] })).create(CONFERENCE_ID, input, STUDENT)),
+      ).toBe('NO_GROUP');
+      expect(await errorCode(setup(world(), 'viewer').create(CONFERENCE_ID, input, STUDENT))).toBe(
+        'CONFERENCE_FORBIDDEN',
+      );
+
+      const used = world();
+      used.papers.isProjectAttached.mockResolvedValue(true);
+      expect(await errorCode(setup(used).create(CONFERENCE_ID, input, STUDENT))).toBe(
+        'PROJECT_ALREADY_PAPER',
+      );
+    });
+  });
+
+  describe('access', () => {
+    it('hides a paper from students of other groups', async () => {
+      expect(await errorCode(setup(world()).get(PAPER_ID, CLASSMATE))).toBe('CONFERENCE_FORBIDDEN');
+      expect(await errorCode(setup(world()).get(PAPER_ID, ADVISOR))).toBe('NO_ERROR');
+    });
+
+    it('answers nulls for a project whose paper the caller cannot see', async () => {
+      expect(await setup(world()).byProject(PROJECT_ID, CLASSMATE)).toEqual({
+        conference: null,
+        paper: null,
+        currentUserRole: null,
+      });
+    });
+  });
+
+  describe('submitVersion', () => {
+    it('stores the PDF, numbers the version and tells the advisor', async () => {
+      const state = world();
+
+      await setup(state).submitVersion(PAPER_ID, pdf(2), { note: ' v1 ' }, STUDENT);
+
+      const versionId = firstStoredId(state);
+      expect(state.papers.addVersion).toHaveBeenCalledWith(
+        PAPER_ID,
+        {
+          id: versionId,
+          fileName: 'bai.pdf',
+          size: expect.any(Number) as unknown,
+          pageCount: 2,
+          note: 'v1',
+        },
+        expect.objectContaining({ id: STUDENT.id }),
+      );
+      expect(firstRecipients(state)).toEqual([ADVISOR.email]);
+    });
+
+    it('counts the pages itself rather than trusting the browser', async () => {
+      const state = world({ conference: conferenceRow({ maxPages: 4 }) });
+
+      expect(
+        await errorCode(setup(state).submitVersion(PAPER_ID, pdf(6), { pageCount: '3' }, STUDENT)),
+      ).toBe('PAGE_LIMIT_EXCEEDED');
+      expect(state.storage.put).not.toHaveBeenCalled();
+    });
+
+    it('refuses after the deadline, a file that is not a PDF, and the advisor', async () => {
+      const late = world({ conference: conferenceRow({ deadline: '2020-01-01' }) });
+      expect(await errorCode(setup(late).submitVersion(PAPER_ID, pdf(1), {}, STUDENT))).toBe(
+        'DEADLINE_PASSED',
+      );
+
+      const html = { ...pdf(1), buffer: Buffer.from('<html>') };
+      expect(await errorCode(setup(world()).submitVersion(PAPER_ID, html, {}, STUDENT))).toBe(
+        'INVALID_PDF',
+      );
+      expect(await errorCode(setup(world()).submitVersion(PAPER_ID, pdf(1), {}, ADVISOR))).toBe(
+        'CONFERENCE_FORBIDDEN',
+      );
+    });
+
+    it('removes the stored PDF when the version cannot be saved', async () => {
+      const state = world();
+      state.papers.addVersion.mockRejectedValue(new Error('db down'));
+
+      await expect(setup(state).submitVersion(PAPER_ID, pdf(1), {}, STUDENT)).rejects.toThrow(
+        'db down',
+      );
+      expect(state.storage.remove).toHaveBeenCalledWith([firstStoredId(state)]);
+    });
+  });
+
+  describe('review', () => {
+    const submitted = paperRow({ status: 'submitted' });
+    const withVersion = (state: World): void => {
+      state.papers.toDtos.mockResolvedValue([
+        paperDto(submitted, {
+          versions: [
+            {
+              id: VERSION_ID,
+              number: 1,
+              fileName: 'v1.pdf',
+              size: 1,
+              pageCount: 1,
+              note: '',
+              submittedAt: '',
+              submittedBy: { id: STUDENT.id, name: STUDENT.name, email: STUDENT.email },
+            },
+          ],
+        }),
+      ]);
+    };
+
+    it('approves the latest version', async () => {
+      const state = world({ paper: submitted });
+      withVersion(state);
+
+      await setup(state).review(PAPER_ID, 'approved', '', ADVISOR);
+
+      expect(state.papers.changeStatus).toHaveBeenCalledWith(
+        PAPER_ID,
+        {
+          status: 'approved',
+          approvedVersionId: VERSION_ID,
+          event: 'approved',
+          note: '',
+          versionNumber: 1,
+        },
+        expect.objectContaining({ id: ADVISOR.id }),
+      );
+    });
+
+    it('is for the advisor, on a submitted paper only', async () => {
+      const state = world({ paper: submitted });
+      withVersion(state);
+      expect(await errorCode(setup(state).review(PAPER_ID, 'approved', '', STUDENT))).toBe(
+        'CONFERENCE_FORBIDDEN',
+      );
+      expect(await errorCode(setup(world()).review(PAPER_ID, 'approved', '', ADVISOR))).toBe(
+        'PAPER_STATE_CONFLICT',
+      );
+    });
+
+    it('completes an approved paper only', async () => {
+      expect(await errorCode(setup(world()).complete(PAPER_ID, ADVISOR))).toBe(
+        'PAPER_STATE_CONFLICT',
+      );
+      const approved = world({
+        paper: paperRow({ status: 'approved', approvedVersionId: VERSION_ID }),
+      });
+      expect(await errorCode(setup(approved).complete(PAPER_ID, ADVISOR))).toBe('NO_ERROR');
+    });
+  });
+
+  describe('remove', () => {
+    it('keeps an approved paper from its group but lets the advisor remove it with its files', async () => {
+      const approved = (): World => world({ paper: paperRow({ status: 'approved' }) });
+      expect(await errorCode(setup(approved()).remove(PAPER_ID, STUDENT))).toBe(
+        'CONFERENCE_FORBIDDEN',
+      );
+
+      const state = approved();
+      await setup(state).remove(PAPER_ID, ADVISOR);
+      expect(state.storage.remove).toHaveBeenCalledWith(['file-1']);
+    });
+  });
+
+  describe('comments', () => {
+    it('lets only the author delete a comment', async () => {
+      const state = world();
+      state.papers.findComment.mockResolvedValue({
+        id: VERSION_ID,
+        authorId: ADVISOR.id,
+        attachmentIds: ['image-1'],
+      });
+
+      expect(await errorCode(setup(state).deleteComment(PAPER_ID, VERSION_ID, STUDENT))).toBe(
+        'CONFERENCE_FORBIDDEN',
+      );
+      await setup(state).deleteComment(PAPER_ID, VERSION_ID, ADVISOR);
+      expect(state.storage.remove).toHaveBeenCalledWith(['image-1']);
+    });
+
+    it('accepts raster images only', async () => {
+      const svg: UploadedFile = {
+        originalname: 'x.svg',
+        mimetype: 'image/svg+xml',
+        size: 10,
+        buffer: Buffer.from('<svg/>'),
+      };
+      const input = { versionId: VERSION_ID, page: 1, x: 0.5, y: 0.5, text: '' };
+      expect(await errorCode(setup(world()).addComment(PAPER_ID, input, [svg], ADVISOR))).toBe(
+        'VALIDATION_FAILED',
+      );
+    });
+  });
+});
+
+describe('isPastDeadline', () => {
+  it('closes at the end of the deadline day, Vietnam time', () => {
+    expect(isPastDeadline('2026-05-01', Date.parse('2026-05-01T16:59:59Z'))).toBe(false);
+    expect(isPastDeadline('2026-05-01', Date.parse('2026-05-01T17:00:00Z'))).toBe(true);
+    expect(isPastDeadline(null)).toBe(false);
+  });
+});

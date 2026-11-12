@@ -1,6 +1,7 @@
 import { Global, Module, type OnApplicationShutdown } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import projectDataSource from './database/data-source';
+import { ConferencesModule } from './modules/conferences/conferences.module';
 import { FilesModule } from './modules/files/files.module';
 import { HealthModule } from './modules/health/health.module';
 import { InternalModule } from './modules/internal/internal.module';
@@ -29,6 +30,7 @@ class DatabaseModule implements OnApplicationShutdown {
     ProjectsModule,
     FilesModule,
     SharingModule,
+    ConferencesModule,
     InternalModule,
     HealthModule,
   ],
