@@ -140,6 +140,10 @@ describe('API gateway', () => {
   it.each([
     ['an unknown path', '/api/nope', 404, 'ROUTE_NOT_FOUND'],
     ['a service not deployed', '/api/projects', 503, 'DEPENDENCY_UNAVAILABLE'],
+    // Conferences live in project-service, which these tests do not deploy.
+    ['conferences without project-service', '/api/conferences', 503, 'DEPENDENCY_UNAVAILABLE'],
+    ['papers without project-service', '/api/papers/links', 503, 'DEPENDENCY_UNAVAILABLE'],
+    ['notifications without project-service', '/api/notifications', 503, 'DEPENDENCY_UNAVAILABLE'],
     ['a service that is down', '/api/ai/unavailable', 503, 'DEPENDENCY_UNAVAILABLE'],
     // REVISION_URL is unset: this must not fall through to AI_SERVICE_URL.
     ['revision without its service', '/api/ai/revisions', 503, 'DEPENDENCY_UNAVAILABLE'],
