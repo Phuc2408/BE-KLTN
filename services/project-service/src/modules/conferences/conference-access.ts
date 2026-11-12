@@ -1,0 +1,186 @@
+import { randomBytes } from 'node:crypto';
+import { HttpStatus, Injectable } from '@nestjs/common';
+import type { AuthenticatedUser } from '../../shared/auth/current-user.decorator';
+import { ApiException } from '../../shared/http';
+import { isUuid } from '../../shared/validation';
+import type {
+  ConferenceDto,
+  ConferenceGroupDto,
+  ConferencePerson,
+  ConferenceRole,
+  ConferenceRow,
+  GroupRow,
+  PaperRow,
+} from './conference.types';
+import { ConferencesRepository } from './conferences.repository';
+import { normalizeEmail } from './emails';
+import { PapersRepository } from './papers.repository';
+
+// Messages are shown to the user as they are, so they are in Vietnamese like the UI.
+export const forbidden = (message = 'Bạn không có quyền thực hiện thao tác này.'): ApiException =>
+  new ApiException('CONFERENCE_FORBIDDEN', message, HttpStatus.FORBIDDEN);
+export const notFound = (code: string, message: string): ApiException =>
+  new ApiException(code, message, HttpStatus.NOT_FOUND);
+export const conflict = (code: string, message: string): ApiException =>
+  new ApiException(code, message, HttpStatus.CONFLICT);
+export const invalid = (message: string): ApiException =>
+  new ApiException('VALIDATION_FAILED', message, HttpStatus.BAD_REQUEST);
+
+export const isUniqueViolation = (error: unknown): boolean =>
+  (error as { code?: unknown } | null)?.code === '23505' ||
+  (error as { driverError?: { code?: unknown } } | null)?.driverError?.code === '23505';
+
+/** The secret part of a join link: 12 URL-safe characters. */
+export const newInviteCode = (): string => randomBytes(9).toString('base64url');
+const INVITE_CODE = /^[A-Za-z0-9_-]{6,32}$/;
+
+/** Admins run conferences, and so do advisors (FTISU lecturers). */
+export const canRunConferences = (user: AuthenticatedUser): boolean =>
+  user.role === 'admin' || user.academicRole === 'advisor';
+
+/**
+ * Advising takes both the creator's id and an account that may still run
+ * conferences: a lecturer who lost the role is no longer the advisor.
+ */
+export const isAdvisorOf = (
+  conference: Pick<ConferenceRow, 'advisorId'>,
+  user: AuthenticatedUser,
+): boolean => conference.advisorId === user.id && canRunConferences(user);
+
+/** The id that matches `advisor_id` in queries, or null when the caller advises nothing. */
+export const advisorIdOf = (user: AuthenticatedUser): string | null =>
+  canRunConferences(user) ? user.id : null;
+
+export const personOf = (user: AuthenticatedUser): ConferencePerson => ({
+  id: user.id,
+  name: user.name || user.email,
+  email: normalizeEmail(user.email),
+});
+
+export const conferenceHref = (conferenceId: string): string => `/conferences/${conferenceId}`;
+export const paperHref = (paper: Pick<PaperRow, 'id' | 'conferenceId'>): string =>
+  `/conferences/${paper.conferenceId}/papers/${paper.id}`;
+
+/** The join code is the advisor's to hand out; students only ever get the link. */
+export function toConferenceDto(
+  row: ConferenceRow,
+  memberEmails: string[],
+  role: ConferenceRole,
+): ConferenceDto {
+  return {
+    id: row.id,
+    name: row.name,
+    description: row.description,
+    website: row.website,
+    deadline: row.deadline,
+    maxPages: row.maxPages,
+    templateId: row.templateId,
+    templateName: row.templateName,
+    templateContent: row.templateContent,
+    inviteCode: role === 'advisor' ? row.inviteCode : null,
+    advisor: { id: row.advisorId, name: row.advisorName, email: row.advisorEmail },
+    memberEmails,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+export function toGroupDto(row: GroupRow, role: ConferenceRole): ConferenceGroupDto {
+  return {
+    id: row.id,
+    conferenceId: row.conferenceId,
+    name: row.name,
+    memberEmails: row.memberEmails,
+    inviteCode: role === 'advisor' ? row.inviteCode : null,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+/** The advisor sees every paper; a student only their own group's. */
+export const canSeePaper = (
+  paper: Pick<PaperRow, 'memberEmails'>,
+  role: ConferenceRole,
+  user: AuthenticatedUser,
+): boolean => role === 'advisor' || paper.memberEmails.includes(normalizeEmail(user.email));
+
+/**
+ * Who the caller is in a conference, group or paper. An unknown id answers
+ * 404 and a conference the caller is not in 403, as the frontend expects.
+ */
+@Injectable()
+export class ConferenceAccess {
+  constructor(
+    private readonly conferences: ConferencesRepository,
+    private readonly papers: PapersRepository,
+  ) {}
+
+  async roleIn(conference: ConferenceRow, user: AuthenticatedUser): Promise<ConferenceRole | null> {
+    if (isAdvisorOf(conference, user)) return 'advisor';
+    const member = await this.conferences.isMember(conference.id, normalizeEmail(user.email));
+    return member ? 'student' : null;
+  }
+
+  async requireConference(
+    conferenceId: string,
+    user: AuthenticatedUser,
+  ): Promise<{ conference: ConferenceRow; role: ConferenceRole }> {
+    const conference = isUuid(conferenceId)
+      ? await this.conferences.findConference(conferenceId)
+      : null;
+    if (!conference) throw notFound('CONFERENCE_NOT_FOUND', 'Không tìm thấy hội nghị.');
+    const role = await this.roleIn(conference, user);
+    if (!role) throw forbidden('Bạn không thuộc hội nghị này.');
+    return { conference, role };
+  }
+
+  async requireAdvisor(
+    conferenceId: string,
+    user: AuthenticatedUser,
+    message: string,
+  ): Promise<ConferenceRow> {
+    const { conference, role } = await this.requireConference(conferenceId, user);
+    if (role !== 'advisor') throw forbidden(message);
+    return conference;
+  }
+
+  /** The advisor, or a member of the group, reaches it. */
+  async requireGroup(
+    conferenceId: string,
+    groupId: string,
+    user: AuthenticatedUser,
+  ): Promise<{ conference: ConferenceRow; group: GroupRow; role: ConferenceRole }> {
+    const { conference, role } = await this.requireConference(conferenceId, user);
+    const group = isUuid(groupId) ? await this.conferences.findGroup(groupId) : null;
+    if (!group || group.conferenceId !== conference.id) {
+      throw notFound('GROUP_NOT_FOUND', 'Không tìm thấy nhóm.');
+    }
+    if (role === 'student' && !group.memberEmails.includes(normalizeEmail(user.email))) {
+      throw forbidden('Bạn không thuộc nhóm này.');
+    }
+    return { conference, group, role };
+  }
+
+  async requirePaper(
+    paperId: string,
+    user: AuthenticatedUser,
+  ): Promise<{ conference: ConferenceRow; paper: PaperRow; role: ConferenceRole }> {
+    const paper = isUuid(paperId) ? await this.papers.findPaper(paperId) : null;
+    if (!paper) throw notFound('PAPER_NOT_FOUND', 'Không tìm thấy bài.');
+    const { conference, role } = await this.requireConference(paper.conferenceId, user);
+    if (!canSeePaper(paper, role, user)) throw forbidden('Bài này thuộc nhóm khác.');
+    return { conference, paper, role };
+  }
+
+  /** A join code is either the conference's or one of its groups'. */
+  async findInvite(code: string): Promise<{ conference: ConferenceRow; group: GroupRow | null }> {
+    const group = INVITE_CODE.test(code) ? await this.conferences.findGroupByInvite(code) : null;
+    const conference = group
+      ? await this.conferences.findConference(group.conferenceId)
+      : INVITE_CODE.test(code)
+        ? await this.conferences.findConferenceByInvite(code)
+        : null;
+    if (!conference) {
+      throw notFound('INVITE_NOT_FOUND', 'Link mời không hợp lệ hoặc đã bị đổi.');
+    }
+    return { conference, group };
+  }
+}
