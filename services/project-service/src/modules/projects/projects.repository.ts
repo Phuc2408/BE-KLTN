@@ -176,9 +176,20 @@ export class ProjectsRepository {
     return row.found;
   }
 
+  /**
+   * Every object in storage that goes with the project: its uploaded assets,
+   * and the PDF versions and comment images of the conference paper it is.
+   */
   async assetIds(projectId: string): Promise<string[]> {
     const rows = await this.dataSource.query<{ id: string }[]>(
-      `SELECT id FROM project_nodes WHERE project_id = $1 AND type = 'asset'`,
+      `SELECT id FROM project_nodes WHERE project_id = $1 AND type = 'asset'
+       UNION ALL
+       SELECT v.id FROM paper_versions v JOIN papers p ON p.id = v.paper_id
+       WHERE p.project_id = $1
+       UNION ALL
+       SELECT a.id FROM paper_comment_attachments a
+       JOIN paper_comments c ON c.id = a.comment_id JOIN papers p ON p.id = c.paper_id
+       WHERE p.project_id = $1`,
       [projectId],
     );
     return rows.map((row) => row.id);
