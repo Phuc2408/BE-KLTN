@@ -49,6 +49,29 @@ describe('TokenService', () => {
       sid: 'session-id',
       typ: 'access',
     });
+    // A local account has no academic role to carry.
+    expect(payload).not.toHaveProperty('academicRole');
+  });
+
+  it.each([
+    [['Lecturer'], 'advisor'],
+    [['Student'], 'student'],
+  ])('carries the academic role of an FTISU account with roles %j', async (roles, expected) => {
+    const account = {
+      id: '68bd8cb5-ab3e-4a47-88ac-4879f16af23f',
+      email: 'ftisu@example.com',
+      authProvider: 'ftisu',
+      ftisuRoles: roles,
+      firstName: 'F',
+      lastName: 'T',
+      role: 'user',
+    } as AccountOrmEntity;
+
+    const payload = await service.verifyAccessToken(
+      await service.issueAccessToken(account, 'session-id'),
+    );
+
+    expect(payload.academicRole).toBe(expected);
   });
 
   it('generates opaque tokens and deterministic hashes', () => {

@@ -3,6 +3,7 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import type { AccountOrmEntity, AccountRole } from '../../database/entities/account.orm-entity';
+import { academicRoleOf } from '../users/users.service';
 
 export interface AccessTokenPayload {
   sub: string;
@@ -10,6 +11,8 @@ export interface AccessTokenPayload {
   /** Display name, so other services can show who owns or shares a resource. */
   name: string;
   role: AccountRole;
+  /** FTISU accounts only; project-service lets advisors run conferences. */
+  academicRole?: 'student' | 'advisor';
   sid: string;
   typ: 'access';
 }
@@ -22,11 +25,13 @@ export class TokenService {
   ) {}
 
   async issueAccessToken(account: AccountOrmEntity, sessionId: string): Promise<string> {
+    const academicRole = academicRoleOf(account);
     return this.jwt.signAsync(
       {
         email: account.email,
         name: `${account.firstName} ${account.lastName}`.trim(),
         role: account.role,
+        ...(academicRole ? { academicRole } : {}),
         sid: sessionId,
         typ: 'access',
       },

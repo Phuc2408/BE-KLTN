@@ -35,6 +35,15 @@ export class UsersService {
   }
 }
 
+/**
+ * Lecturers in FTISU advise and every other FTISU account studies. Local
+ * accounts have no academic role, so among them only admins run conferences.
+ */
+export function academicRoleOf(account: AccountOrmEntity): 'student' | 'advisor' | undefined {
+  if (account.authProvider !== 'ftisu') return undefined;
+  return account.ftisuRoles.includes('Lecturer') ? 'advisor' : 'student';
+}
+
 /** Shared with `FtisuService`, which returns the same profile for FTISU sessions. */
 export function toUserDto(account: AccountOrmEntity): UserDto {
   return {
@@ -47,9 +56,7 @@ export function toUserDto(account: AccountOrmEntity): UserDto {
       ? {
           authProvider: 'ftisu' as const,
           ftisuRoles: account.ftisuRoles,
-          academicRole: account.ftisuRoles.includes('Lecturer')
-            ? ('advisor' as const)
-            : ('student' as const),
+          academicRole: academicRoleOf(account),
         }
       : {}),
   };
