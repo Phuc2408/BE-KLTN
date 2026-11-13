@@ -7,8 +7,8 @@ node_modules/
 __pycache__/
 *.py[cod]
 
-# Large model weights (mounted separately by ai-service)
-/demo_package/model/**/*.safetensors
+# AI model bundle, shared outside Git and mounted read-only by ai-service
+/demo_package/
 
 # Environment and secrets
 .env

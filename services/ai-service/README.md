@@ -46,8 +46,8 @@ The service does not rewrite text, provide OCR, or read whole projects.
 Clean English CS-paper prose or a text-based PDF remains preferable for complex LaTeX. Fewer than 5 s40 units returns
 `422 AI_TEXT_LENGTH_INVALID`; fewer than 30 units produces warnings. Keep the
 estimation interval, document decision and localization distinct in the UI.
-Nominal 95% intervals have lower empirical coverage; see
-[`demo_package/README.md`](../../demo_package/README.md) for research limitations.
+Nominal 95% intervals have lower empirical coverage; see the `README.md` inside
+the `demo_package` bundle for research limitations.
 
 ## Compose
 
@@ -60,7 +60,8 @@ docker compose --env-file deploy/local/.env -f deploy/local/compose.yaml ps ai-s
 
 CPU is the default. Model weights and calibration are read-only bind mounts
 from `demo_package/model` and `demo_package/calibration`; no 1.7 GB model copy is
-embedded in the image. Keep those directories available on the deployment host.
+embedded in the image. The bundle is not in Git; ask the repository owner for it
+and keep those directories available on the deployment host.
 If the bundle lives elsewhere, set `AI_MODEL_HOST_DIR` to its `model/aprime_deberta`
 directory and `AI_CALIBRATION_HOST_DIR` to its `calibration` directory in the
 Compose environment. Both mounts are read-only and fail if the host directory
