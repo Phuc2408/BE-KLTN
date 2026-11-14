@@ -344,7 +344,12 @@ try {
     .overrideProvider(AssetStorage)
     .useValue(storage)
     .compile();
-  const project = projectModule.createNestApplication({ logger: false });
+  // The testing module comes from identity's dependencies. Use project's own
+  // adapter so its StreamableFile is recognized instead of serialized as JSON.
+  const project = projectModule.createNestApplication(
+    new (projectRequire('@nestjs/platform-express').ExpressAdapter)(),
+    { logger: false },
+  );
   apps.push(project);
   project.setGlobalPrefix('api');
   project.useGlobalPipes(
@@ -518,7 +523,16 @@ try {
     headers: { authorization: `Bearer ${teachers[0].token}` },
   });
   check(download.ok, 'Approved PDF must be downloadable');
-  await download.arrayBuffer();
+  check(
+    download.headers.get('content-type')?.startsWith('application/pdf'),
+    'PDF download must retain its binary content type',
+  );
+  const downloadedBytes = Buffer.from(await download.arrayBuffer());
+  check(
+    downloadedBytes.subarray(0, 5).toString() === '%PDF-' &&
+      downloadedBytes.includes(Buffer.from('%%EOF')),
+    'Download must contain actual PDF bytes, not a serialized StreamableFile',
+  );
   current = (await json('GET', `/papers/${paper.id}`, teachers[0])).paper;
   check(
     current.reviews.some(
@@ -560,14 +574,12 @@ try {
     'New PDF must keep old submission history but require its own review',
   );
   await Promise.all(
-    teachers
-      .slice(0, 2)
-      .map((teacher) =>
-        json('POST', `/papers/${paper.id}/review`, teacher, {
-          versionId: v3,
-          decision: 'approved',
-        }),
-      ),
+    teachers.slice(0, 2).map((teacher) =>
+      json('POST', `/papers/${paper.id}/review`, teacher, {
+        versionId: v3,
+        decision: 'approved',
+      }),
+    ),
   );
   current = (await json('GET', `/papers/${paper.id}`, teachers[0])).paper;
   check(
