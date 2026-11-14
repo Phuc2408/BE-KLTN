@@ -76,7 +76,19 @@ export class LocalBrowserSessionService {
   }
 
   assertOrigin(origin?: string): void {
-    if (origin !== new URL(this.config.getOrThrow<string>('frontendUrl')).origin) {
+    const allowed = [
+      new URL(this.config.getOrThrow<string>('frontendUrl')).origin,
+      ...(this.config.get<string[]>('corsOrigins') ?? []),
+    ];
+    let canonicalOrigin: string | undefined;
+    try {
+      const parsed = new URL(origin ?? '');
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:')
+        canonicalOrigin = parsed.origin;
+    } catch {
+      // Missing, opaque and malformed origins must fail the same check.
+    }
+    if (!origin || canonicalOrigin !== origin || !allowed.includes(origin)) {
       throw new ApiException(
         'CORS_ORIGIN_NOT_ALLOWED',
         'Yêu cầu phải được gửi từ website AIO.',

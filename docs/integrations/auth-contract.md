@@ -43,6 +43,11 @@ sessionStorage. Cờ provider chỉ là gợi ý giao diện; BE luôn xác minh
 Các write qua cookie kiểm tra Origin. Header `x-aio-remember` điều khiển thời hạn
 cookie và không thêm trường ngoài schema FTISU vào JSON body.
 
+Phiên local chỉ chấp nhận Origin HTTP/HTTPS khớp chính xác với origin của
+`FRONTEND_URL` hoặc một mục trong `CORS_ORIGINS`. Khi dùng thêm frontend preview
+(ví dụ ngrok), khai báo URL cụ thể trong allowlist; không dùng wildcard. Các
+origin thiếu, opaque, sai định dạng hoặc chứa path/fragment đều bị từ chối.
+
 Token local và token FTISU có issuer, audience, key và nơi sử dụng khác nhau.
 Local không giả làm FTISU và không triển khai toàn bộ OAuth authorization server.
 FTISU thật dùng Authorization Code + PKCE S256; BFF giữ token phía server.
