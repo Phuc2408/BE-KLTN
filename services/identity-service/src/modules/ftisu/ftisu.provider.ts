@@ -16,8 +16,8 @@ export interface ProviderTokens {
 }
 export interface FtisuUser {
   sub: string;
-  name?: string;
-  email?: string;
+  name?: string | null;
+  email?: string | null;
   email_verified?: boolean;
   roles?: string[];
   permissions?: string[];
@@ -119,13 +119,11 @@ export class FtisuProvider {
         }).toString(),
       },
     );
-    // RFC 6749 sections 5.1 and 6: a refresh response may omit `refresh_token`,
-    // keeping the current one valid, and `scope` when it is unchanged.
-    return this.validateTokens({
-      ...value,
-      refresh_token: value.refresh_token ?? refreshToken,
-      scope: value.scope ?? REQUESTED_SCOPE,
-    } as ProviderTokens);
+    // FTISU's contract is stricter than optional RFC 6749 rotation: every
+    // refresh returns a NEW single-use token. Never replay the consumed token.
+    const tokens = this.validateTokens(value as ProviderTokens);
+    if (equalSecret(tokens.refresh_token, refreshToken)) throw providerUnavailable();
+    return tokens;
   }
 
   async userinfo(accessToken: string): Promise<FtisuUser> {
@@ -136,8 +134,15 @@ export class FtisuProvider {
       typeof user.sub !== 'string' ||
       !user.sub ||
       user.sub.length > 512 ||
+      (user.name !== undefined && user.name !== null && typeof user.name !== 'string') ||
+      (user.email !== undefined && user.email !== null && typeof user.email !== 'string') ||
+      (user.email_verified !== undefined && typeof user.email_verified !== 'boolean') ||
+      (user.permissions !== undefined &&
+        (!Array.isArray(user.permissions) ||
+          user.permissions.some((permission) => typeof permission !== 'string'))) ||
       (user.roles !== undefined &&
-        (!Array.isArray(user.roles) || user.roles.some((role) => typeof role !== 'string')))
+        (!Array.isArray(user.roles) ||
+          user.roles.some((role) => !['Admin', 'Staff', 'Lecturer', 'Student'].includes(role))))
     ) {
       throw new ApiException('FTISU_INVALID_IDENTITY', 'FTISU trả về danh tính không hợp lệ.', 401);
     }
@@ -277,7 +282,7 @@ export class FtisuProvider {
       typeof value.refresh_token !== 'string' ||
       !value.refresh_token ||
       value.token_type !== 'Bearer' ||
-      !Number.isFinite(value.expires_in) ||
+      !Number.isInteger(value.expires_in) ||
       value.expires_in <= 0 ||
       value.expires_in > 86_400 ||
       typeof value.scope !== 'string' ||

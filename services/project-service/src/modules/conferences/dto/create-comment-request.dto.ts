@@ -1,8 +1,21 @@
 import { Type } from 'class-transformer';
-import { IsInt, IsNumber, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
+import {
+  IsInt,
+  IsNumber,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Max,
+  MaxLength,
+  Min,
+} from 'class-validator';
 
 /** Multipart fields next to the `images` files, so numbers arrive as text. */
 export class CreateCommentRequestDto {
+  @IsOptional()
+  @IsUUID()
+  parentId?: string;
+
   @IsString()
   versionId!: string;
 

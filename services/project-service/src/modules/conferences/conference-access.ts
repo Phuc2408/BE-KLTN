@@ -34,22 +34,23 @@ export const isUniqueViolation = (error: unknown): boolean =>
 export const newInviteCode = (): string => randomBytes(9).toString('base64url');
 const INVITE_CODE = /^[A-Za-z0-9_-]{6,32}$/;
 
-/** Admins run conferences, and so do advisors (FTISU lecturers). */
-export const canRunConferences = (user: AuthenticatedUser): boolean =>
-  user.role === 'admin' || user.academicRole === 'advisor';
+/** Conference management belongs to Admin; assignment does not grant it. */
+export const canRunConferences = (user: AuthenticatedUser): boolean => user.role === 'admin';
 
 /**
- * Advising takes both the creator's id and an account that may still run
- * conferences: a lecturer who lost the role is no longer the advisor.
+ * Review requires the current Lecturer identity role and a live assignment;
+ * being the creator does not grant review powers.
  */
 export const isAdvisorOf = (
-  conference: Pick<ConferenceRow, 'advisorId'>,
+  conference: Pick<ConferenceRow, 'reviewers'>,
   user: AuthenticatedUser,
-): boolean => conference.advisorId === user.id && canRunConferences(user);
+): boolean =>
+  user.academicRole === 'advisor' &&
+  conference.reviewers.some((reviewer) => reviewer.email === normalizeEmail(user.email));
 
-/** The id that matches `advisor_id` in queries, or null when the caller advises nothing. */
+/** Lecturer eligibility flag for queries; assignment is matched independently. */
 export const advisorIdOf = (user: AuthenticatedUser): string | null =>
-  canRunConferences(user) ? user.id : null;
+  user.academicRole === 'advisor' ? user.id : null;
 
 export const personOf = (user: AuthenticatedUser): ConferencePerson => ({
   id: user.id,
@@ -61,7 +62,7 @@ export const conferenceHref = (conferenceId: string): string => `/conferences/${
 export const paperHref = (paper: Pick<PaperRow, 'id' | 'conferenceId'>): string =>
   `/conferences/${paper.conferenceId}/papers/${paper.id}`;
 
-/** The join code is the advisor's to hand out; students only ever get the link. */
+/** Admin receives invitation codes; reviewers and students do not. */
 export function toConferenceDto(
   row: ConferenceRow,
   memberEmails: string[],
@@ -77,8 +78,10 @@ export function toConferenceDto(
     templateId: row.templateId,
     templateName: row.templateName,
     templateContent: row.templateContent,
-    inviteCode: role === 'advisor' ? row.inviteCode : null,
+    inviteCode: role === 'admin' ? row.inviteCode : null,
     advisor: { id: row.advisorId, name: row.advisorName, email: row.advisorEmail },
+    createdBy: { id: row.advisorId, name: row.advisorName, email: row.advisorEmail },
+    reviewers: row.reviewers,
     memberEmails,
     createdAt: row.createdAt.toISOString(),
   };
@@ -90,7 +93,7 @@ export function toGroupDto(row: GroupRow, role: ConferenceRole): ConferenceGroup
     conferenceId: row.conferenceId,
     name: row.name,
     memberEmails: row.memberEmails,
-    inviteCode: role === 'advisor' ? row.inviteCode : null,
+    inviteCode: role === 'admin' ? row.inviteCode : null,
     createdAt: row.createdAt.toISOString(),
   };
 }
@@ -100,7 +103,7 @@ export const canSeePaper = (
   paper: Pick<PaperRow, 'memberEmails'>,
   role: ConferenceRole,
   user: AuthenticatedUser,
-): boolean => role === 'advisor' || paper.memberEmails.includes(normalizeEmail(user.email));
+): boolean => role !== 'student' || paper.memberEmails.includes(normalizeEmail(user.email));
 
 /**
  * Who the caller is in a conference, group or paper. An unknown id answers
@@ -114,6 +117,7 @@ export class ConferenceAccess {
   ) {}
 
   async roleIn(conference: ConferenceRow, user: AuthenticatedUser): Promise<ConferenceRole | null> {
+    if (canRunConferences(user)) return 'admin';
     if (isAdvisorOf(conference, user)) return 'advisor';
     const member = await this.conferences.isMember(conference.id, normalizeEmail(user.email));
     return member ? 'student' : null;
@@ -140,6 +144,15 @@ export class ConferenceAccess {
     const { conference, role } = await this.requireConference(conferenceId, user);
     if (role !== 'advisor') throw forbidden(message);
     return conference;
+  }
+
+  async requireManager(
+    conferenceId: string,
+    user: AuthenticatedUser,
+    message: string,
+  ): Promise<ConferenceRow> {
+    if (!canRunConferences(user)) throw forbidden(message);
+    return (await this.requireConference(conferenceId, user)).conference;
   }
 
   /** The advisor, or a member of the group, reaches it. */

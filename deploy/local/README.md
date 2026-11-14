@@ -27,6 +27,7 @@ Run every command below in PowerShell from the repository root.
    ```powershell
    Copy-Item deploy/local/.env.example deploy/local/.env
    node deploy/local/validate-config.mjs
+   rtk proxy node services/identity-service/scripts/create-signing-key.mjs deploy/local/secrets/local-auth-ec.pem
    ```
 
 2. Extract `demo_package` to the repository root, so that
@@ -54,6 +55,14 @@ Run every command below in PowerShell from the repository root.
 
 FTISU sign-in is off by default (`FTISU_ENABLED=false`). To turn it on, see
 [FTISU integration](../../docs/integrations/ftisu.md).
+
+The signing-key command exclusively creates an ignored EC P-256 private key;
+run it once on existing installations before recreating identity-service with
+this version. Back up the file securely and keep it stable across restarts.
+Local password-recovery email is delivered to Mailpit at http://localhost:8025.
+Production must use a real SMTP server with TLS and a persistent signing key.
+The local browser client has no secret; never put a confidential client secret
+in frontend environment variables. See [auth schema and rollout](../../docs/integrations/auth-contract.md).
 
 ### Without the AI bundle
 

@@ -2,6 +2,8 @@
 
 This integration connects LaTeX Studio to the external **https://lms.ftisu.vn**
 identity provider. It does not implement courses, grading, or other LMS features.
+See [canonical auth schema and safe provider rollout](auth-contract.md) for the
+FTISU-compatible local API, explicit account linking and primary-provider switch.
 Project ownership, sharing, compilation and AI APIs remain local application APIs.
 
 ## Registration and activation
@@ -51,7 +53,7 @@ Rebuild/restart only the changed services, preserving the detector GPU settings:
 rtk proxy docker compose --env-file deploy/local/.env -f deploy/local/compose.yaml -f deploy/local/compose.gpu.yaml up -d --build identity-service api-gateway
 ```
 
-The identity image runs migration `003-ftisu-identity.cjs` at startup. The migration
+The identity image runs migrations `003-ftisu-identity.cjs` and `004-auth-contract.cjs` at startup. The migrations
 adds provider metadata to accounts and an encrypted FTISU session table; it does
 not replace existing account IDs, projects or local password hashes.
 
@@ -81,8 +83,9 @@ Ordinary token reads and upstream userinfo/account API calls hold no database
 transaction or row lock. Refresh rotation is serialized per session by a
 PostgreSQL advisory lock, so only one process spends the single-use refresh
 token; it holds no row lock during the provider call, and stores the new tokens
-only if the session is still active. A refresh response may omit
-`refresh_token` (the current one stays valid) and an unchanged `scope`.
+only if the session is still active. FTISU requires a new `refresh_token` on
+every refresh and a complete TokenSet including `scope`. Missing or unchanged
+refresh tokens are rejected; a consumed token is never reused.
 
 Short local transactions lock the FTISU identity, then the account, then the
 session row, the order administrator bans and session revocation also use, and
@@ -106,7 +109,8 @@ internal service credential. Keep internal services unexposed.
 
 - FTISU `Admin` -> application `admin`.
 - FTISU `Lecturer` -> application `user`, academicRole `advisor`.
-- FTISU `Student`/`Staff` -> application `user`, academicRole `student` (no lecturer privileges).
+- FTISU `Student` -> application `user`, academicRole `student`.
+- FTISU `Staff` -> application `user` with no implied Student/Lecturer role.
 - Project owner/editor/viewer memberships remain local and project-specific.
 - FTISU names/email/roles are read from FTISU, not editable through local profile APIs.
 - Local password login/reset cannot take over an FTISU-managed account.
@@ -125,6 +129,7 @@ if LMS administrators should have different privileges in LaTeX Studio.
 |---|---|
 | Discovery, authorize, token exchange, JWKS | Backend automatically; button on login/register |
 | Provider userinfo, local mapped profile | `/auth/ftisu/session`, existing `/users/profile` |
+| Explicit local account linking | Profile → Liên kết FTISU; `POST /auth/ftisu/link/start` proves both identities and preserves the local UUID/projects |
 | Refresh token rotation | Server automatic; `POST /auth/ftisu/refresh` |
 | Revoke/logout | `POST /auth/ftisu/logout`, existing logout buttons |
 | FTISU `/auth/me` | `GET /auth/ftisu/me` |

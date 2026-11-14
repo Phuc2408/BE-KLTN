@@ -12,7 +12,10 @@ const CONFERENCE_COLUMNS = `
   c.max_pages AS "maxPages", c.template_id AS "templateId", c.template_name AS "templateName",
   c.template_content AS "templateContent", c.invite_code AS "inviteCode",
   c.advisor_id AS "advisorId", c.advisor_name AS "advisorName",
-  c.advisor_email AS "advisorEmail", c.created_at AS "createdAt"`;
+  c.advisor_email AS "advisorEmail", c.created_at AS "createdAt",
+  COALESCE((SELECT jsonb_agg(jsonb_build_object('email',r.email,'accountId',r.account_id,'name',r.name)
+    ORDER BY r.assigned_at,r.email) FROM conference_reviewers r
+    WHERE r.conference_id=c.id AND r.active),'[]'::jsonb) AS reviewers`;
 
 /** Members in the order they joined. */
 const GROUP_COLUMNS = `
@@ -44,14 +47,16 @@ export class ConferencesRepository {
   }
 
   /** Conferences the caller advises or studies in, newest first; `advisorId` null advises none. */
-  listForUser(advisorId: string | null, email: string): Promise<ConferenceRow[]> {
+  listForUser(advisorId: string | null, email: string, admin = false): Promise<ConferenceRow[]> {
     return this.dataSource.query<ConferenceRow[]>(
       `SELECT ${CONFERENCE_COLUMNS} FROM conferences c
-       WHERE c.advisor_id = $1::uuid
+       WHERE $3::boolean
+          OR ($1::uuid IS NOT NULL AND EXISTS(SELECT 1 FROM conference_reviewers r
+               WHERE r.conference_id=c.id AND r.email=$2 AND r.active))
           OR EXISTS (SELECT 1 FROM conference_members m
                      WHERE m.conference_id = c.id AND m.email = $2)
        ORDER BY c.created_at DESC`,
-      [advisorId, email],
+      [advisorId, email, admin],
     );
   }
 
@@ -80,6 +85,7 @@ export class ConferencesRepository {
     advisor: ConferencePerson,
     inviteCode: string,
     memberEmails: string[],
+    reviewerEmails: string[] = [],
   ): Promise<string> {
     return this.dataSource.transaction(async (manager) => {
       const [{ id }] = await manager.query<{ id: string }[]>(
@@ -103,6 +109,11 @@ export class ConferencesRepository {
         ],
       );
       await insertMembers(manager, id, memberEmails);
+      for (const email of reviewerEmails)
+        await manager.query('INSERT INTO conference_reviewers(conference_id,email) VALUES($1,$2)', [
+          id,
+          email,
+        ]);
       return id;
     });
   }
@@ -124,6 +135,26 @@ export class ConferencesRepository {
         settings.templateContent,
       ],
     );
+  }
+
+  async replaceReviewers(conferenceId: string, emails: string[]): Promise<void> {
+    await this.dataSource.transaction(async (manager) => {
+      await manager.query('SELECT id FROM conferences WHERE id=$1 FOR UPDATE', [conferenceId]);
+      await manager.query(
+        'UPDATE conference_reviewers SET active=false WHERE conference_id=$1 AND NOT(email=ANY($2::text[]))',
+        [conferenceId, emails],
+      );
+      for (const email of emails)
+        await manager.query(
+          `INSERT INTO conference_reviewers(conference_id,email) VALUES($1,$2)
+         ON CONFLICT(conference_id,email) DO UPDATE SET active=true`,
+          [conferenceId, email],
+        );
+      await manager.query(
+        'SELECT recompute_paper_review(id) FROM papers WHERE conference_id=$1 ORDER BY id',
+        [conferenceId],
+      );
+    });
   }
 
   async setInviteCode(conferenceId: string, code: string): Promise<void> {

@@ -8,6 +8,7 @@ import type { PapersRepository } from '../../src/modules/conferences/papers.repo
 import type { AssetStorage } from '../../src/modules/projects/asset-storage';
 import {
   ADVISOR,
+  ADMIN,
   CLASSMATE,
   CONFERENCE_ID,
   errorCode,
@@ -35,7 +36,7 @@ const SETTINGS = { name: ' RIVF 2026 ', templateId: 'ieee', templateName: 'IEEE'
 
 describe('ConferencesService', () => {
   describe('create', () => {
-    it('is for admins and advisors only', async () => {
+    it('is for Admin only', async () => {
       const state = world();
       expect(await errorCode(service(state).create(SETTINGS, STUDENT))).toBe(
         'CONFERENCE_FORBIDDEN',
@@ -43,14 +44,16 @@ describe('ConferencesService', () => {
       expect(await errorCode(service(state).create(SETTINGS, { ...STUDENT, role: 'admin' }))).toBe(
         'NO_ERROR',
       );
-      expect(await errorCode(service(state).create(SETTINGS, ADVISOR))).toBe('NO_ERROR');
+      expect(await errorCode(service(state).create(SETTINGS, ADVISOR))).toBe(
+        'CONFERENCE_FORBIDDEN',
+      );
     });
 
     it('adds the students once each, never the advisor, and tells them', async () => {
       const state = world();
       await service(state).create(
         { ...SETTINGS, memberEmails: [' An@Example.com', 'an@example.com', 'LAN@uit.edu.vn', 'x'] },
-        ADVISOR,
+        ADMIN,
       );
 
       const [settings, advisor, , members] = state.conferences.create.mock.calls[0] as Parameters<
@@ -102,16 +105,20 @@ describe('ConferencesService', () => {
       expect(state.papers.listPapers).toHaveBeenCalledWith(CONFERENCE_ID, GROUP_ID);
     });
 
-    it('shows the advisor every group with its join code', async () => {
+    it('shows Admin every group with join codes and hides codes from reviewers', async () => {
       const state = world({
         groups: [groupRow({ id: OTHER_GROUP_ID, name: 'Nhóm 2' }), groupRow()],
       });
 
-      const detail = await service(state).get(CONFERENCE_ID, ADVISOR);
+      const detail = await service(state).get(CONFERENCE_ID, ADMIN);
 
       expect(detail.conference.inviteCode).toBe('conferenceCode');
       expect(detail.groups.map((group) => group.name)).toEqual(['Nhóm 1', 'Nhóm 2']);
       expect(detail.groups[0].inviteCode).toBe('groupCode123');
+      const reviewer = await service(state).get(CONFERENCE_ID, ADVISOR);
+      expect(reviewer.groups).toHaveLength(2);
+      expect(reviewer.conference.inviteCode).toBeNull();
+      expect(reviewer.groups[0].inviteCode).toBeNull();
     });
 
     it('takes advising away from a creator who may no longer run conferences', async () => {
@@ -126,16 +133,16 @@ describe('ConferencesService', () => {
       );
       // Still listed as a student only if they are a member; the query matches no advisor id.
       await service(state).list(formerAdvisor);
-      expect(state.conferences.listForUser).toHaveBeenCalledWith(null, ADVISOR.email);
+      expect(state.conferences.listForUser).toHaveBeenCalledWith(null, ADVISOR.email, false);
     });
 
-    it('lets an admin creator keep advising', async () => {
+    it('lets Admin manage without granting reviewer powers', async () => {
       const state = world();
       const admin = { ...ADVISOR, role: 'admin', academicRole: undefined };
 
-      expect((await service(state).get(CONFERENCE_ID, admin)).currentUserRole).toBe('advisor');
+      expect((await service(state).get(CONFERENCE_ID, admin)).currentUserRole).toBe('admin');
       await service(state).list(admin);
-      expect(state.conferences.listForUser).toHaveBeenCalledWith(ADVISOR.id, ADVISOR.email);
+      expect(state.conferences.listForUser).toHaveBeenCalledWith(null, ADVISOR.email, true);
     });
 
     it('answers 404 for an unknown conference and 403 to someone outside it', async () => {
@@ -177,16 +184,20 @@ describe('ConferencesService', () => {
   });
 
   describe('groups', () => {
-    it('lets a member add a newcomer, who joins the conference on the way', async () => {
+    it('lets Admin add a newcomer and rejects student management', async () => {
       const state = world();
 
-      await service(state).addGroupMembers(CONFERENCE_ID, GROUP_ID, ['New@Example.com'], STUDENT);
+      expect(
+        await errorCode(
+          service(state).addGroupMembers(CONFERENCE_ID, GROUP_ID, ['New@Example.com'], STUDENT),
+        ),
+      ).toBe('CONFERENCE_FORBIDDEN');
+      await service(state).addGroupMembers(CONFERENCE_ID, GROUP_ID, ['New@Example.com'], ADMIN);
 
       expect(state.conferences.addGroupMembers).toHaveBeenCalledWith(GROUP_ID, CONFERENCE_ID, [
         'new@example.com',
       ]);
-      // The advisor hears that the group brought someone new into the conference.
-      expect(firstRecipients(state)).toEqual([ADVISOR.email]);
+      expect(firstRecipients(state)).toEqual(['new@example.com']);
     });
 
     it('refuses the advisor and people who already have a group', async () => {
@@ -199,12 +210,10 @@ describe('ConferencesService', () => {
       const groups = service(state);
 
       expect(
-        await errorCode(groups.addGroupMembers(CONFERENCE_ID, GROUP_ID, [ADVISOR.email], STUDENT)),
+        await errorCode(groups.addGroupMembers(CONFERENCE_ID, GROUP_ID, [ADVISOR.email], ADMIN)),
       ).toBe('VALIDATION_FAILED');
       expect(
-        await errorCode(
-          groups.addGroupMembers(CONFERENCE_ID, GROUP_ID, [CLASSMATE.email], STUDENT),
-        ),
+        await errorCode(groups.addGroupMembers(CONFERENCE_ID, GROUP_ID, [CLASSMATE.email], ADMIN)),
       ).toBe('ALREADY_IN_GROUP');
       expect(state.conferences.addGroupMembers).not.toHaveBeenCalled();
     });
@@ -236,7 +245,7 @@ describe('ConferencesService', () => {
         'CONFERENCE_FORBIDDEN',
       );
       state.conferences.paperCountInGroup.mockResolvedValue(2);
-      expect(await errorCode(groups.deleteGroup(CONFERENCE_ID, GROUP_ID, ADVISOR))).toBe(
+      expect(await errorCode(groups.deleteGroup(CONFERENCE_ID, GROUP_ID, ADMIN))).toBe(
         'GROUP_HAS_PAPERS',
       );
       expect(state.conferences.deleteGroup).not.toHaveBeenCalled();
@@ -245,11 +254,11 @@ describe('ConferencesService', () => {
     it('does not let a student who has a group create another', async () => {
       const state = world();
       expect(await errorCode(service(state).createGroup(CONFERENCE_ID, 'Nhóm mới', STUDENT))).toBe(
-        'ALREADY_IN_GROUP',
+        'CONFERENCE_FORBIDDEN',
       );
 
       state.conferences.groupNameTaken.mockResolvedValue(true);
-      expect(await errorCode(service(state).createGroup(CONFERENCE_ID, 'nhóm 1', ADVISOR))).toBe(
+      expect(await errorCode(service(state).createGroup(CONFERENCE_ID, 'nhóm 1', ADMIN))).toBe(
         'GROUP_NAME_TAKEN',
       );
     });

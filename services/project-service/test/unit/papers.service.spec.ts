@@ -11,6 +11,7 @@ import type { ProjectsService } from '../../src/modules/projects/projects.servic
 import { ApiException } from '../../src/shared/http';
 import {
   ADVISOR,
+  ADMIN,
   CLASSMATE,
   CONFERENCE_ID,
   conferenceRow,
@@ -193,17 +194,13 @@ describe('PapersService', () => {
       const state = world({ paper: submitted });
       withVersion(state);
 
-      await setup(state).review(PAPER_ID, 'approved', '', ADVISOR);
+      await setup(state).review(PAPER_ID, 'approved', '', ADVISOR, VERSION_ID);
 
-      expect(state.papers.changeStatus).toHaveBeenCalledWith(
+      expect(state.papers.recordReview).toHaveBeenCalledWith(
         PAPER_ID,
-        {
-          status: 'approved',
-          approvedVersionId: VERSION_ID,
-          event: 'approved',
-          note: '',
-          versionNumber: 1,
-        },
+        VERSION_ID,
+        'approved',
+        '',
         expect.objectContaining({ id: ADVISOR.id }),
       );
     });
@@ -211,34 +208,43 @@ describe('PapersService', () => {
     it('is for the advisor, on a submitted paper only', async () => {
       const state = world({ paper: submitted });
       withVersion(state);
-      expect(await errorCode(setup(state).review(PAPER_ID, 'approved', '', STUDENT))).toBe(
-        'CONFERENCE_FORBIDDEN',
-      );
-      expect(await errorCode(setup(world()).review(PAPER_ID, 'approved', '', ADVISOR))).toBe(
-        'PAPER_STATE_CONFLICT',
-      );
+      expect(
+        await errorCode(setup(state).review(PAPER_ID, 'approved', '', STUDENT, VERSION_ID)),
+      ).toBe('CONFERENCE_FORBIDDEN');
+      expect(
+        await errorCode(setup(world()).review(PAPER_ID, 'approved', '', ADVISOR, VERSION_ID)),
+      ).toBe('PAPER_VERSION_STALE');
     });
 
-    it('completes an approved paper only', async () => {
-      expect(await errorCode(setup(world()).complete(PAPER_ID, ADVISOR))).toBe(
-        'PAPER_STATE_CONFLICT',
+    it('passes the explicit PDF to the transactional submission check', async () => {
+      expect(await errorCode(setup(world()).complete(PAPER_ID, ADVISOR, VERSION_ID))).toBe(
+        'VERSION_NOT_FOUND',
       );
       const approved = world({
         paper: paperRow({ status: 'approved', approvedVersionId: VERSION_ID }),
       });
-      expect(await errorCode(setup(approved).complete(PAPER_ID, ADVISOR))).toBe('NO_ERROR');
+      withVersion(approved);
+      expect(await errorCode(setup(approved).complete(PAPER_ID, ADVISOR, VERSION_ID))).toBe(
+        'NO_ERROR',
+      );
+      expect(approved.papers.confirmExternalSubmission).toHaveBeenCalledWith(
+        PAPER_ID,
+        VERSION_ID,
+        expect.objectContaining({ id: ADVISOR.id }),
+      );
     });
   });
 
   describe('remove', () => {
-    it('keeps an approved paper from its group but lets the advisor remove it with its files', async () => {
+    it('keeps an approved paper from its group and reviewer but lets Admin remove it with its files', async () => {
       const approved = (): World => world({ paper: paperRow({ status: 'approved' }) });
       expect(await errorCode(setup(approved()).remove(PAPER_ID, STUDENT))).toBe(
         'CONFERENCE_FORBIDDEN',
       );
 
       const state = approved();
-      await setup(state).remove(PAPER_ID, ADVISOR);
+      expect(await errorCode(setup(state).remove(PAPER_ID, ADVISOR))).toBe('CONFERENCE_FORBIDDEN');
+      await setup(state).remove(PAPER_ID, ADMIN);
       expect(state.storage.remove).toHaveBeenCalledWith(['file-1']);
     });
   });

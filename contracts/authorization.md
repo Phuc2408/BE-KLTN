@@ -25,9 +25,10 @@ Rules and invariants:
   matches the invitation email.
 - Banning revokes every refresh token at once, so a banned user can obtain no
   new access or collaboration token. identity-service routes reject the account
-  immediately. Other services verify only the token signature, so an access
-  token issued before the ban keeps working until it expires, at most the
-  access-token TTL (15 minutes locally). This delay is accepted for v1.
+  immediately. The gateway now resolves protected bearer and cookie requests
+  through identity-service, checking revocation and current roles before forwarding.
+  Internal services must remain unexposed. Existing WebSocket connections still
+  follow their own collaboration-token/connection lifecycle.
 - Admin role does not bypass project membership. This prevents account support
   tools from becoming a document-data backdoor.
 - `viewer` collaboration tokens map to Hocuspocus `readonly`; update frames from
@@ -38,46 +39,34 @@ Rules and invariants:
   immutable audit events containing actor, target, timestamp, request ID, and
   sanitized detail. Never store secrets or tokens in an audit event.
 
-## Conference academic-role extension
+## Conference review authorization
 
-Reviewed: 2026-11-12. project-service enforces this policy, as does the FE mock;
-the conference endpoints still need OpenAPI schemas. `User.academicRole` is
-supplied by FTISU profile mapping. Existing project membership rules above
-remain independent of conference roles.
+Updated 2026-11-14. Complete DTOs and operations are in `openapi.yaml`.
+Identity roles are `Admin,Staff,Lecturer,Student`; the AIO profile exposes
+`academicRole: advisor` for Lecturer and `student` for Student. Staff/Admin
+alone do not implicitly receive either academic role. Project memberships are
+independent, and local/FTISU roles are always loaded from the identity service.
 
-`role: user|admin` is the account role. Optional `academicRole: student|advisor`
-is server-assigned; omission has student permissions. Users cannot assign it
-through name/profile updates. identity-service puts both in the access token,
-where project-service reads them: an FTISU `Lecturer` is an `advisor`, every
-other FTISU account a `student`, and local accounts carry none. The account must
-have `academicRole: advisor` or `role: admin` to create a conference. Domain/email
-matching is only a mock fixture.
-
-| Conference capability | Conference advisor | Student/group member | Unrelated administrator |
+| Capability | Admin | Assigned Lecturer | Student/group |
 |---|---|---|---|
-| Create a conference | Eligible academic account | No | Yes, as creator of a new conference |
-| View conference | Yes | If invited/joined | No implicit access |
-| Edit settings/members, regenerate invite, delete conference | Yes | No | No implicit access |
-| Read paper/version PDF/comment attachments | All papers in own conference | Own group's papers | No implicit access |
-| Submit a PDF version | No, in advisor role | Own group's paper, subject to deadline/state/page limit | No implicit access |
-| Add/resolve a comment | On visible papers | On visible papers | No implicit access |
-| Delete a comment | Only if its author | Only if its author | No implicit access |
-| Approve/request changes/complete | Yes | No | No implicit access |
-| List/mark notifications | Own notifications | Own notifications | Own notifications |
+| Create/configure/delete conferences, members, groups, reviewer assignments | Yes | No | No |
+| Read conference metadata and PDF | All conferences | Assigned conferences | Current group's papers |
+| Receive/regenerate invitation codes | Yes | No | Join existing valid invitation |
+| Leave own group | Manage any member | No group management | Yes |
+| Attach project/send a new PDF | No in Admin role | No in reviewer role | Group membership and source owner/editor |
+| Comment/reply | Only if also an assigned Lecturer | Yes | Current group's PDFs |
+| Approve/request changes | Only if also an assigned Lecturer | Explicit latest PDF; current assignment | No |
+| Confirm external submission | Only if also an assigned Lecturer | Approved current PDF, explicit action | No |
+| Delete comment | Comment author only | Comment author only | Comment author only |
+| Source project access | Existing project ACL only | Existing project ACL only | Existing project ACL only |
 
-Advisor powers require the conference creator ID and current account eligibility;
-an old owner ID alone cannot turn a student into an advisor. An invited academic
-advisor may still have conference role `student` in a conference they did not create.
-Creating or joining a conference does not automatically grant access to its
-members' LaTeX projects.
+All currently assigned lecturers must approve the same PDF. Adding/removing
+reviewers recalculates status while retaining vote/comment/PDF history. A new
+PDF starts its own round. A versionId is mandatory for review and external
+confirmation; concurrent late votes cannot approve an unseen PDF.
 
-The backend checks conference membership, paper-group visibility and project
-rights separately, including by-project lookups and binary downloads. Attaching a
-project as a paper requires the owner or editor role on it. A by-project lookup
-for a paper the caller cannot see answers all-null rather than 403. Invite codes
-are returned only to the advisor; regenerate invalidates the previous code.
-Conference invite codes and project invitation tokens are distinct mechanisms.
-
-The server counts PDF pages itself, and deadlines end at 23:59:59 Vietnam time
-(UTC+07:00). See [frontend-workflows.md](frontend-workflows.md) for payloads and
-state transitions.
+Student replies do not require another upload or a resolved marker. FINAL
+download never changes state. Each conference uses an independent project;
+copying source does not copy reviews, votes, groups or submission facts.
+See [domain and migration rules](../docs/architecture/conference-review.md) and
+[auth provider rollout](../docs/integrations/auth-contract.md).

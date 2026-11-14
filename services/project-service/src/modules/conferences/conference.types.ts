@@ -1,18 +1,18 @@
 /**
- * Conference review workflow: an advisor opens a conference, students form
- * groups, each group attaches LaTeX projects as papers and submits PDF
- * versions, and the advisor comments on them and approves one. These shapes
+ * Admin manages conferences/groups/assignments. Student groups attach projects
+ * and submit PDF versions; assigned lecturers exchange comments and vote.
+ * All current lecturers must approve the same PDF. These shapes
  * are what the frontend's `conference.type.ts` reads.
  */
 
-/** The conference creator is its advisor; everyone they add is a student. */
-export type ConferenceRole = 'advisor' | 'student';
+/** Admin manages conferences; assigned lecturers review PDFs; members are students. */
+export type ConferenceRole = 'admin' | 'advisor' | 'student';
 
-/** `completed` = approved, and the advisor has downloaded the final PDF. */
+/** `completed` = an assigned lecturer explicitly confirmed external submission. */
 export type PaperStatus = 'draft' | 'submitted' | 'changes_requested' | 'approved' | 'completed';
 
 export type PaperEventType =
-  'created' | 'submitted' | 'changes_requested' | 'approved' | 'completed';
+  'created' | 'submitted' | 'changes_requested' | 'approved' | 'completed' | 'legacy_downloaded';
 
 export type ReviewDecision = 'changes_requested' | 'approved';
 
@@ -20,6 +20,27 @@ export interface ConferencePerson {
   id: string;
   name: string;
   email: string;
+}
+
+export interface ConferenceReviewer {
+  email: string;
+  accountId: string | null;
+  name: string;
+}
+
+export interface PaperReview {
+  versionId: string;
+  reviewer: ConferencePerson;
+  decision: ReviewDecision;
+  note: string;
+  decidedAt: string;
+  currentlyAssigned: boolean;
+}
+
+export interface ExternalSubmission {
+  versionId: string;
+  confirmedAt: string;
+  confirmedBy: ConferencePerson;
 }
 
 export interface ConferenceDto {
@@ -33,9 +54,11 @@ export interface ConferenceDto {
   templateId: string;
   templateName: string;
   templateContent: string;
-  /** Only the advisor gets the join code. */
+  /** Only Admin receives the join code. */
   inviteCode: string | null;
   advisor: ConferencePerson;
+  createdBy: ConferencePerson;
+  reviewers: ConferenceReviewer[];
   memberEmails: string[];
   createdAt: string;
 }
@@ -52,7 +75,7 @@ export interface ConferenceGroupDto {
   conferenceId: string;
   name: string;
   memberEmails: string[];
-  /** Only the advisor gets the join code. */
+  /** Only Admin receives the join code. */
   inviteCode: string | null;
   createdAt: string;
 }
@@ -87,6 +110,7 @@ export interface PaperCommentDto {
   authorRole: ConferenceRole;
   createdAt: string;
   resolved: boolean;
+  parentId: string | null;
 }
 
 export interface PaperEventDto {
@@ -111,6 +135,8 @@ export interface PaperDto {
   comments: PaperCommentDto[];
   history: PaperEventDto[];
   approvedVersionId: string | null;
+  reviews: PaperReview[];
+  externalSubmissions: ExternalSubmission[];
   createdAt: string;
   updatedAt: string;
 }
@@ -195,6 +221,7 @@ export interface ConferenceRow {
   advisorName: string;
   advisorEmail: string;
   createdAt: Date;
+  reviewers: ConferenceReviewer[];
 }
 
 export interface GroupRow {

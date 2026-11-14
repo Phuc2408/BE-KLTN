@@ -9,6 +9,7 @@ import { AssetStorage } from '../projects/asset-storage';
 import { EDITORS, ProjectsService } from '../projects/projects.service';
 import {
   advisorIdOf,
+  canRunConferences,
   canSeePaper,
   conferenceHref,
   ConferenceAccess,
@@ -16,6 +17,7 @@ import {
   forbidden,
   invalid,
   isUniqueViolation,
+  isAdvisorOf,
   notFound,
   paperHref,
   personOf,
@@ -83,7 +85,7 @@ export class PapersService {
     if (!group) {
       throw conflict(
         'NO_GROUP',
-        'Bạn chưa thuộc nhóm nào. Mở link mời nhóm thầy/cô gửi, hoặc nhờ bạn cùng nhóm thêm bạn vào.',
+        'Bạn chưa thuộc nhóm nào. Mở link mời nhóm hoặc nhờ Admin thêm bạn vào nhóm.',
       );
     }
     if (!input.projectId) throw invalid('Hãy chọn project chứa bài viết.');
@@ -119,7 +121,13 @@ export class PapersService {
   }
 
   async links(user: AuthenticatedUser): Promise<PaperLinkListResponseDto> {
-    return { links: await this.papers.linksFor(advisorIdOf(user), normalizeEmail(user.email)) };
+    return {
+      links: await this.papers.linksFor(
+        advisorIdOf(user),
+        normalizeEmail(user.email),
+        canRunConferences(user),
+      ),
+    };
   }
 
   /** Anyone who can see the paper reaches it from its project; everyone else gets nulls. */
@@ -154,13 +162,17 @@ export class PapersService {
    */
   async remove(paperId: string, user: AuthenticatedUser): Promise<EmptyResponseDto> {
     const { conference, paper, role } = await this.access.requirePaper(paperId, user);
+    if (role !== 'student' && !canRunConferences(user))
+      throw forbidden('Chỉ Admin mới gỡ được bài của nhóm.');
     if (role === 'student' && (paper.status === 'approved' || paper.status === 'completed')) {
-      throw forbidden('Bài đã được duyệt, chỉ người hướng dẫn mới gỡ được.');
+      throw forbidden('Bài đã được duyệt, chỉ Admin mới gỡ được.');
     }
     const fileIds = await this.papers.delete(paper.id);
     await this.storage.remove(fileIds);
     await this.notifications.notify(
-      role === 'advisor' ? paper.memberEmails : [conference.advisorEmail],
+      canRunConferences(user)
+        ? paper.memberEmails
+        : conference.reviewers.map((reviewer) => reviewer.email),
       `Bài “${paper.title}” đã bị gỡ`,
       `${personOf(user).name} đã gỡ bài khỏi ${conference.name}.`,
       conferenceHref(conference.id),
@@ -181,13 +193,11 @@ export class PapersService {
   ): Promise<PaperDto> {
     const { conference, paper, role } = await this.access.requirePaper(paperId, user);
     if (role !== 'student') throw forbidden('Chỉ nhóm tác giả mới gửi bài.');
-    if (paper.status === 'completed') {
-      throw conflict('PAPER_STATE_CONFLICT', 'Bài đã hoàn tất, không gửi thêm phiên bản được.');
-    }
+    await this.projects.requireRole(paper.projectId, user.id, EDITORS);
     if (isPastDeadline(conference.deadline)) {
       throw conflict(
         'DEADLINE_PASSED',
-        `Đã quá deadline (${conference.deadline}). Liên hệ thầy/cô để gia hạn.`,
+        `Đã quá deadline (${conference.deadline}). Liên hệ Admin để gia hạn.`,
       );
     }
     if (!file) throw invalid('Thiếu file PDF.');
@@ -230,7 +240,7 @@ export class PapersService {
       throw error;
     }
     await this.notifications.notify(
-      [conference.advisorEmail],
+      conference.reviewers.map((reviewer) => reviewer.email),
       `${paper.groupName} gửi v${number}: ${paper.title}`,
       note || 'Bài mới đang chờ bạn duyệt.',
       paperHref(paper),
@@ -258,7 +268,9 @@ export class PapersService {
     images: UploadedFile[],
     user: AuthenticatedUser,
   ): Promise<PaperCommentDto> {
-    const { paper, role } = await this.access.requirePaper(paperId, user);
+    const { conference, paper, role } = await this.access.requirePaper(paperId, user);
+    if (role !== 'student' && !isAdvisorOf(conference, user))
+      throw forbidden('Chỉ nhóm tác giả và giảng viên được phân công mới trao đổi nhận xét.');
     const text = input.text?.trim() ?? '';
     if (!text && images.length === 0) throw invalid('Hãy nhập góp ý hoặc đính kèm ảnh.');
     if (images.length > MAX_COMMENT_IMAGES) {
@@ -275,6 +287,11 @@ export class PapersService {
       : null;
     if (!version) throw notFound('VERSION_NOT_FOUND', 'Không tìm thấy phiên bản.');
 
+    const parent = input.parentId ? await this.papers.findComment(paper.id, input.parentId) : null;
+    if (input.parentId && (!parent || parent.versionId !== version.id)) {
+      throw notFound('COMMENT_NOT_FOUND', 'Nhận xét gốc không thuộc phiên bản này.');
+    }
+
     const attachments = images.map((image) => ({
       id: randomUUID(),
       name: fileName(image.originalname, 'image'),
@@ -290,14 +307,34 @@ export class PapersService {
       }
       commentId = await this.papers.addComment(
         paper.id,
-        { versionId: version.id, page: input.page, x: input.x, y: input.y, text, attachments },
+        {
+          versionId: version.id,
+          parentId: parent?.id,
+          page: parent?.page ?? input.page,
+          x: parent?.x ?? input.x,
+          y: parent?.y ?? input.y,
+          text,
+          attachments,
+        },
         personOf(user),
-        role,
+        role === 'student' ? 'student' : 'advisor',
       );
     } catch (error) {
       await this.storage.remove(stored);
       throw error;
     }
+    const self = normalizeEmail(user.email);
+    await this.notifications.notify(
+      [
+        ...new Set([
+          ...paper.memberEmails,
+          ...conference.reviewers.map((reviewer) => reviewer.email),
+        ]),
+      ].filter((email) => email !== self),
+      `${personOf(user).name} ${parent ? 'trả lời nhận xét' : 'gửi nhận xét'}: ${paper.title}`,
+      text || 'Có ảnh đính kèm trong trao đổi về PDF.',
+      paperHref(paper),
+    );
     return this.commentDto(paper.id, commentId);
   }
 
@@ -346,69 +383,53 @@ export class PapersService {
     decision: ReviewDecision,
     note: string,
     user: AuthenticatedUser,
+    versionId: string,
   ): Promise<PaperDto> {
-    const { conference, paper, role } = await this.access.requirePaper(paperId, user);
-    if (role !== 'advisor') throw forbidden('Chỉ người hướng dẫn mới duyệt bài.');
+    const { conference, paper } = await this.access.requirePaper(paperId, user);
+    if (!isAdvisorOf(conference, user))
+      throw forbidden('Chỉ giảng viên được phân công mới duyệt bài.');
     const current = await this.paperDto(paper.id);
-    const version = current.versions.at(-1);
-    if (!version || current.status !== 'submitted') {
-      throw conflict('PAPER_STATE_CONFLICT', 'Bài chưa được gửi duyệt.');
-    }
+    const version = current.versions.find((item) => item.id === versionId);
+    if (!version || current.versions.at(-1)?.id !== versionId)
+      throw conflict('PAPER_VERSION_STALE', 'Hãy mở đúng phiên bản PDF hiện tại để review.');
 
     const trimmed = note.trim();
-    await this.papers.changeStatus(
-      paper.id,
-      {
-        status: decision,
-        approvedVersionId: decision === 'approved' ? version.id : null,
-        event: decision,
-        note: trimmed,
-        versionNumber: version.number,
-      },
-      personOf(user),
-    );
-    const open = current.comments.filter(
-      (comment) => comment.versionId === version.id && !comment.resolved,
+    await this.papers.recordReview(paper.id, versionId, decision, trimmed, personOf(user));
+    const discussionCount = current.comments.filter(
+      (comment) => comment.versionId === version.id,
     ).length;
     await this.notifications.notify(
       paper.memberEmails,
       decision === 'approved'
         ? `${conference.name}: thầy/cô đã duyệt v${version.number}`
         : `${conference.name}: thầy/cô yêu cầu sửa v${version.number}`,
-      trimmed || (open ? `${open} góp ý cần xử lý.` : paper.title),
+      trimmed || (discussionCount ? `${discussionCount} trao đổi trên PDF này.` : paper.title),
       paperHref(paper),
     );
     return this.paperDto(paper.id);
   }
 
-  /** Closes the loop once the advisor has downloaded the approved PDF. */
-  async complete(paperId: string, user: AuthenticatedUser): Promise<PaperDto> {
-    const { conference, paper, role } = await this.access.requirePaper(paperId, user);
-    if (role !== 'advisor') throw forbidden('Chỉ người hướng dẫn mới hoàn tất bài.');
-    if (paper.status === 'completed') return this.paperDto(paper.id);
-    if (paper.status !== 'approved') {
-      throw conflict('PAPER_STATE_CONFLICT', 'Bài chưa được duyệt.');
-    }
+  /** Manual confirmation AFTER actual external submission; downloading has no side effect. */
+  async complete(paperId: string, user: AuthenticatedUser, versionId: string): Promise<PaperDto> {
+    const { conference, paper } = await this.access.requirePaper(paperId, user);
+    if (!isAdvisorOf(conference, user))
+      throw forbidden('Chỉ giảng viên được phân công mới xác nhận đã nộp.');
 
     const current = await this.paperDto(paper.id);
-    const version = current.versions.find((item) => item.id === paper.approvedVersionId);
-    await this.papers.changeStatus(
+    const version = current.versions.find((item) => item.id === versionId);
+    if (!version) throw notFound('VERSION_NOT_FOUND', 'Không tìm thấy phiên bản PDF.');
+    const newlyConfirmed = await this.papers.confirmExternalSubmission(
       paper.id,
-      {
-        status: 'completed',
-        approvedVersionId: paper.approvedVersionId,
-        event: 'completed',
-        note: '',
-        versionNumber: version?.number ?? null,
-      },
+      versionId,
       personOf(user),
     );
-    await this.notifications.notify(
-      paper.memberEmails,
-      `${conference.name}: bài đã hoàn tất`,
-      `Thầy/cô đã tải bản final v${version?.number ?? '?'} để nộp.`,
-      paperHref(paper),
-    );
+    if (newlyConfirmed)
+      await this.notifications.notify(
+        paper.memberEmails,
+        `${conference.name}: giảng viên xác nhận đã nộp bài`,
+        `Giảng viên xác nhận đã nộp PDF FINAL v${version.number} lên hội nghị bên ngoài.`,
+        paperHref(paper),
+      );
     return this.paperDto(paper.id);
   }
 

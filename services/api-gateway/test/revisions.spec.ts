@@ -10,7 +10,8 @@ import { configureGateway } from '../src/gateway';
 
 const SECRET = 'a-test-secret-that-is-longer-than-thirty-two-characters';
 const SERVICE_JOB_ID = 'a'.repeat(32);
-const EVENTS = 'id: 1\nevent: result\ndata: {"index":0,"status":"proposed"}\n\nevent: done\ndata: {"status":"done"}\n\n';
+const EVENTS =
+  'id: 1\nevent: result\ndata: {"index":0,"status":"proposed"}\n\nevent: done\ndata: {"status":"done"}\n\n';
 
 interface Received {
   method?: string;
@@ -56,6 +57,29 @@ describe('Academic revision routes', () => {
 
   beforeAll(async () => {
     service = createServer((req, res) => {
+      if (req.url === '/internal/auth/resolve') {
+        let raw = '';
+        req.on('data', (chunk: Buffer) => {
+          raw += chunk.toString();
+        });
+        req.on('end', () => {
+          try {
+            const { accessToken } = JSON.parse(raw) as { accessToken: string };
+            const claims = jwt.verify<{ sub: string }>(accessToken, {
+              algorithms: ['HS256'],
+              issuer: 'kltn-identity-service',
+              audience: 'kltn-api',
+            });
+            if (!claims.sub) throw new Error('Missing subject');
+            res.writeHead(200, { 'content-type': 'application/json' });
+            res.end(JSON.stringify({ accessToken }));
+          } catch {
+            res.writeHead(401, { 'content-type': 'application/json' });
+            res.end(JSON.stringify({ code: 'AUTH_ACCESS_TOKEN_INVALID' }));
+          }
+        });
+        return;
+      }
       if (dropConnections) {
         req.socket.destroy();
         return;
@@ -82,7 +106,9 @@ describe('Academic revision routes', () => {
           }
         } else if (req.method === 'POST' && req.url === '/v1/revisions') {
           res.writeHead(202, { 'content-type': 'application/json' });
-          res.end(JSON.stringify({ id: SERVICE_JOB_ID, status: 'queued', total: 1, sentences: [] }));
+          res.end(
+            JSON.stringify({ id: SERVICE_JOB_ID, status: 'queued', total: 1, sentences: [] }),
+          );
         } else if (req.url === '/v1/feedback') {
           res.writeHead(202, { 'content-type': 'application/json' });
           res.end(JSON.stringify({ stored: true, text_stored: false }));
@@ -95,7 +121,7 @@ describe('Academic revision routes', () => {
     await new Promise<void>((resolve) => service.listen(0, '127.0.0.1', resolve));
 
     Object.assign(process.env, {
-      IDENTITY_SERVICE_URL: 'http://127.0.0.1:1',
+      IDENTITY_SERVICE_URL: `http://127.0.0.1:${(service.address() as AddressInfo).port}`,
       REVISION_URL: `http://127.0.0.1:${(service.address() as AddressInfo).port}/`,
       JWT_ACCESS_SECRET: SECRET,
       JWT_ISSUER: 'kltn-identity-service',
@@ -156,7 +182,10 @@ describe('Academic revision routes', () => {
       .set('authorization', await bearer('owner'))
       .send({ text: 'A sentence.' });
 
-    const body = res.body as { success: boolean; data: { id: string; status: string; total: number } };
+    const body = res.body as {
+      success: boolean;
+      data: { id: string; status: string; total: number };
+    };
     expect(res.status).toBe(202);
     expect(body.success).toBe(true);
     expect(body.data).toMatchObject({ status: 'queued', total: 1 });
@@ -207,7 +236,11 @@ describe('Academic revision routes', () => {
 
     for (const candidate of [SERVICE_JOB_ID, `${id}x`, otherJob, '..%2F..%2Fhealthz']) {
       const res = await http().get(`/api/ai/revisions/${candidate}`).set('authorization', owner);
-      expect([candidate, res.status, codeOf(res)]).toEqual([candidate, 404, 'AI_REVISION_NOT_FOUND']);
+      expect([candidate, res.status, codeOf(res)]).toEqual([
+        candidate,
+        404,
+        'AI_REVISION_NOT_FOUND',
+      ]);
     }
     expect(received).toHaveLength(0);
   });
@@ -267,30 +300,101 @@ describe('Academic revision routes', () => {
   });
 
   it.each([
-    ['job not found', 404, { detail: 'job not found or expired' }, {}, 404, 'AI_REVISION_NOT_FOUND', 'Revision job was not found or has expired', undefined],
-    ['text too long', 413, { detail: 'text is longer than 20000 characters' }, {}, 413, 'UPLOAD_TOO_LARGE', 'text is longer than 20000 characters', undefined],
-    ['service validation message', 422, { detail: 'text is empty' }, {}, 400, 'VALIDATION_FAILED', 'text is empty', undefined],
-    ['pydantic validation', 422, { detail: [{ loc: ['body', 'text'] }] }, {}, 400, 'VALIDATION_FAILED', 'Request body is invalid', undefined],
-    ['too many jobs', 429, { detail: 'too many active jobs' }, { 'retry-after': '30' }, 429, 'AI_REVISION_BUSY', 'Too many revision jobs are running', '30'],
-    ['models loading', 503, { detail: 'models are loading' }, { 'retry-after': '10' }, 503, 'DEPENDENCY_UNAVAILABLE', 'A backend service is unavailable', '10'],
-    ['service failure', 500, { detail: 'C:\\secret\\path' }, {}, 503, 'DEPENDENCY_UNAVAILABLE', 'A backend service is unavailable', undefined],
-  ])('maps %s to the contract error', async (_case, status, body, headers, expectedStatus, code, message, retryAfter) => {
-    canned = { status, body, headers };
+    [
+      'job not found',
+      404,
+      { detail: 'job not found or expired' },
+      {},
+      404,
+      'AI_REVISION_NOT_FOUND',
+      'Revision job was not found or has expired',
+      undefined,
+    ],
+    [
+      'text too long',
+      413,
+      { detail: 'text is longer than 20000 characters' },
+      {},
+      413,
+      'UPLOAD_TOO_LARGE',
+      'text is longer than 20000 characters',
+      undefined,
+    ],
+    [
+      'service validation message',
+      422,
+      { detail: 'text is empty' },
+      {},
+      400,
+      'VALIDATION_FAILED',
+      'text is empty',
+      undefined,
+    ],
+    [
+      'pydantic validation',
+      422,
+      { detail: [{ loc: ['body', 'text'] }] },
+      {},
+      400,
+      'VALIDATION_FAILED',
+      'Request body is invalid',
+      undefined,
+    ],
+    [
+      'too many jobs',
+      429,
+      { detail: 'too many active jobs' },
+      { 'retry-after': '30' },
+      429,
+      'AI_REVISION_BUSY',
+      'Too many revision jobs are running',
+      '30',
+    ],
+    [
+      'models loading',
+      503,
+      { detail: 'models are loading' },
+      { 'retry-after': '10' },
+      503,
+      'DEPENDENCY_UNAVAILABLE',
+      'A backend service is unavailable',
+      '10',
+    ],
+    [
+      'service failure',
+      500,
+      { detail: 'C:\\secret\\path' },
+      {},
+      503,
+      'DEPENDENCY_UNAVAILABLE',
+      'A backend service is unavailable',
+      undefined,
+    ],
+  ])(
+    'maps %s to the contract error',
+    async (_case, status, body, headers, expectedStatus, code, message, retryAfter) => {
+      canned = { status, body, headers };
 
-    const res = await http()
-      .post('/api/ai/revisions')
-      .set('authorization', await bearer('owner'))
-      .send({ text: 'A sentence.' });
+      const res = await http()
+        .post('/api/ai/revisions')
+        .set('authorization', await bearer('owner'))
+        .send({ text: 'A sentence.' });
 
-    expect(res.status).toBe(expectedStatus);
-    expect(res.body).toEqual({ success: false, code, message });
-    expect(res.headers['retry-after']).toBe(retryAfter);
-  });
+      expect(res.status).toBe(expectedStatus);
+      expect(res.body).toEqual({ success: false, code, message });
+      expect(res.headers['retry-after']).toBe(retryAfter);
+    },
+  );
 
   it.each([
     ['invalid JSON', '{not json', 400, 'VALIDATION_FAILED'],
     ['a non-object body', '["text"]', 400, 'VALIDATION_FAILED'],
-    ['a body over the limit', JSON.stringify({ text: 'x'.repeat(300 * 1024) }), 413, 'UPLOAD_TOO_LARGE'],
+    [
+      'a body over the limit',
+      JSON.stringify({ text: 'x'.repeat(300 * 1024) }),
+      413,
+      'UPLOAD_TOO_LARGE',
+    ],
   ])('rejects %s without calling the service', async (_case, payload, status, code) => {
     const res = await http()
       .post('/api/ai/revisions')
@@ -321,7 +425,9 @@ describe('Academic revision routes', () => {
     ['get', `/api/ai/revisions/${SERVICE_JOB_ID}/events/extra`],
     ['get', '/api/ai/revisions/feedback'],
   ] as const)('answers ROUTE_NOT_FOUND for %s %s', async (method, path) => {
-    const res = await http()[method](path).set('authorization', await bearer('owner'));
+    const res = await http()
+      [method](path)
+      .set('authorization', await bearer('owner'));
 
     expect([res.status, codeOf(res)]).toEqual([404, 'ROUTE_NOT_FOUND']);
     expect(received).toHaveLength(0);

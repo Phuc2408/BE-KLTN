@@ -7,5 +7,6 @@ export const FTISU_ACCOUNT_FIELDS = ['id', 'email', 'full_name', 'roles', 'permi
  */
 export class FtisuAccountResponseDto {
   success!: true;
-  data!: Partial<Record<(typeof FTISU_ACCOUNT_FIELDS)[number], unknown>>;
+  data!: IdentityUser;
 }
+import type { IdentityUser } from '../../auth/dto/ftisu-contract.dto';

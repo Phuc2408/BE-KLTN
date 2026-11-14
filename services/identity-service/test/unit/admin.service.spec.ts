@@ -27,6 +27,7 @@ type AdminRepositoryContract = Pick<AdminRepository, keyof AdminRepository>;
 function account(overrides: Partial<AccountOrmEntity> = {}): AccountOrmEntity {
   return {
     id: TARGET_ID,
+    studentCode: null, identityFullName: null, identityRoles: ['Student'],
     email: 'target@example.com',
     passwordHash: 'not-returned',
     authProvider: 'local', ftisuIssuer: null, ftisuSubject: null, ftisuRoles: [],

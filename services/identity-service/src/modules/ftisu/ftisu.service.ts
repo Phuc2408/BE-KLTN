@@ -34,6 +34,7 @@ interface LoginTransaction {
   verifier: string;
   next: string;
   created: number;
+  link?: { accountId: string; sessionId: string };
 }
 interface StoredTokens {
   access: string;
@@ -67,7 +68,10 @@ export class FtisuService {
     };
   }
 
-  async start(next: unknown): Promise<{ url: string; transaction: string }> {
+  async start(
+    next: unknown,
+    link?: { accountId: string; sessionId: string },
+  ): Promise<{ url: string; transaction: string }> {
     this.provider.assertEnabled();
     const transaction: LoginTransaction = {
       state: opaqueToken(),
@@ -75,6 +79,7 @@ export class FtisuService {
       verifier: opaqueToken(),
       next: safeNext(next, this.provider.options.frontendUrl),
       created: Date.now(),
+      ...(link ? { link } : {}),
     };
     const url = await this.provider.authorizationUrl(
       transaction.state,
@@ -130,7 +135,10 @@ export class FtisuService {
       transaction.nonce,
       tokens.access_token,
     );
-    return { session: await this.createSession(tokens, sub), next: transaction.next };
+    return {
+      session: await this.createSession(tokens, sub, transaction.link),
+      next: transaction.next,
+    };
   }
 
   async login(input: FtisuLoginRequestDto): Promise<string> {
@@ -335,7 +343,11 @@ export class FtisuService {
     });
   }
 
-  private async createSession(tokens: ProviderTokens, sub: string): Promise<string> {
+  private async createSession(
+    tokens: ProviderTokens,
+    sub: string,
+    link?: { accountId: string; sessionId: string },
+  ): Promise<string> {
     try {
       const user = await this.provider.userinfo(tokens.access_token);
       if (user.sub !== sub) throw sessionInvalid();
@@ -345,6 +357,7 @@ export class FtisuService {
         user,
         issuer: this.provider.options.issuer,
         encryptedTokens: seal(this.storedTokens(tokens, sub), this.provider.options.encryptionKey),
+        ...(link ? { link } : {}),
       });
       return session;
     } catch (error) {

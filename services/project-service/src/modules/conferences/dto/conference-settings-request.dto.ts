@@ -58,5 +58,11 @@ export class CreateConferenceRequestDto extends ConferenceSettingsRequestDto {
   @IsArray()
   @ArrayMaxSize(500)
   @IsString({ each: true })
+  reviewerEmails?: string[];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(500)
+  @IsString({ each: true })
   memberEmails?: string[];
 }
