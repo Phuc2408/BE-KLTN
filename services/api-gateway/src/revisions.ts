@@ -60,6 +60,15 @@ export function createRevisionHandler(
     sendData(res, upstream.status, 'Revision job created', { ...job, id: sign(job.id, userId) });
   };
 
+  /** Một gợi ý khác cho một câu. Service trả kết quả ngay, không tạo job, nên không cần ký id. */
+  const regenerate = async (req: Request, res: Response): Promise<void> => {
+    const body = await readJsonBody(req, res);
+    if (body === undefined) return;
+    const upstream = await call('POST', '/v1/regenerate', body);
+    if (!upstream.ok) return sendServiceError(upstream, res);
+    sendData(res, upstream.status, 'Suggestion regenerated', await upstream.json());
+  };
+
   const sendFeedback = async (req: Request, res: Response): Promise<void> => {
     const body = await readJsonBody(req, res);
     if (body === undefined) return;
@@ -115,10 +124,10 @@ export function createRevisionHandler(
       return sendError(res, 401, 'AUTH_ACCESS_TOKEN_INVALID', 'Access token is missing or invalid');
     }
 
-    // Path đã được gateway xác nhận bắt đầu bằng PREFIX: ['', '<id hoặc feedback>', 'events']
+    // Path đã được gateway xác nhận bắt đầu bằng PREFIX: ['', '<id, feedback hoặc regenerate>', 'events']
     const [, first, second, extra] = req.path.slice(PREFIX.length).split('/');
     const { method } = req;
-    const isJobPath = Boolean(first) && first !== 'feedback' && extra === undefined;
+    const isJobPath = Boolean(first) && first !== 'feedback' && first !== 'regenerate' && extra === undefined;
     const isEvents = second === 'events';
     const isKnownJobRoute =
       isJobPath &&
@@ -131,6 +140,9 @@ export function createRevisionHandler(
       }
       if (first === 'feedback' && second === undefined && method === 'POST') {
         return await sendFeedback(req, res);
+      }
+      if (first === 'regenerate' && second === undefined && method === 'POST') {
+        return await regenerate(req, res);
       }
       if (!isKnownJobRoute) {
         return sendError(res, 404, 'ROUTE_NOT_FOUND', 'No API operation matches this path');

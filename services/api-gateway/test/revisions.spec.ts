@@ -83,6 +83,9 @@ describe('Academic revision routes', () => {
         } else if (req.method === 'POST' && req.url === '/v1/revisions') {
           res.writeHead(202, { 'content-type': 'application/json' });
           res.end(JSON.stringify({ id: SERVICE_JOB_ID, status: 'queued', total: 1, sentences: [] }));
+        } else if (req.url === '/v1/regenerate') {
+          res.writeHead(200, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({ text: 'A sentence.', status: 'proposed', proposal: 'One sentence.' }));
         } else if (req.url === '/v1/feedback') {
           res.writeHead(202, { 'content-type': 'application/json' });
           res.end(JSON.stringify({ stored: true, text_stored: false }));
@@ -126,6 +129,7 @@ describe('Academic revision routes', () => {
   it.each([
     ['post', '/api/ai/revisions'],
     ['post', '/api/ai/revisions/feedback'],
+    ['post', '/api/ai/revisions/regenerate'],
     ['get', `/api/ai/revisions/${SERVICE_JOB_ID}`],
     ['get', `/api/ai/revisions/${SERVICE_JOB_ID}/events`],
     ['delete', `/api/ai/revisions/${SERVICE_JOB_ID}`],
@@ -264,6 +268,35 @@ describe('Academic revision routes', () => {
     expect(res.status).toBe(202);
     expect((res.body as { data: unknown }).data).toEqual({ stored: true, text_stored: false });
     expect(received[0]).toMatchObject({ url: '/v1/feedback', body: JSON.stringify(feedback) });
+  });
+
+  it('forwards a regenerate request and wraps the suggestion in the contract envelope', async () => {
+    const payload = { text: 'A sentence.', paragraph: 'A sentence. Another one.', avoid: ['The sentence.'] };
+    const res = await http()
+      .post('/api/ai/revisions/regenerate')
+      .set('authorization', await bearer('owner'))
+      .send(payload);
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({
+      success: true,
+      message: 'Suggestion regenerated',
+      data: { text: 'A sentence.', status: 'proposed', proposal: 'One sentence.' },
+    });
+    expect(received[0]).toMatchObject({ method: 'POST', url: '/v1/regenerate', body: JSON.stringify(payload) });
+    expect(received[0].authorization).toBeUndefined();
+  });
+
+  it('maps a regenerate validation error to the contract error', async () => {
+    canned = { status: 422, body: { detail: 'text is empty' } };
+
+    const res = await http()
+      .post('/api/ai/revisions/regenerate')
+      .set('authorization', await bearer('owner'))
+      .send({ text: ' ' });
+
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ success: false, code: 'VALIDATION_FAILED', message: 'text is empty' });
   });
 
   it.each([
