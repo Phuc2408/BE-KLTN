@@ -15,6 +15,7 @@ import type {
   PaperReview,
   ExternalSubmission,
   ReviewDecision,
+  PdfTextSelection,
 } from './conference.types';
 
 /** A paper carries its group's name and members, read live from the group. */
@@ -52,6 +53,7 @@ export interface NewComment {
   y: number;
   text: string;
   attachments: { id: string; name: string; mimeType: string; size: number }[];
+  selection?: PdfTextSelection | null;
 }
 
 export interface StatusChange {
@@ -147,9 +149,10 @@ export class PapersRepository {
           createdAt: Date;
           resolved: boolean;
           parentId: string | null;
+          selection: PdfTextSelection | null;
         })[]
       >(
-        `SELECT paper_id AS "paperId", id, version_id AS "versionId", page, x, y, text,
+        `SELECT paper_id AS "paperId", id, version_id AS "versionId", page, x, y, text, selection,
            author_role AS "authorRole", created_at AS "createdAt", resolved, parent_id AS "parentId",
            author_id AS "personId", author_name AS "personName", author_email AS "personEmail"
          FROM paper_comments WHERE paper_id = ANY($1::uuid[]) ORDER BY created_at, id`,
@@ -268,6 +271,7 @@ export class PapersRepository {
         createdAt: comment.createdAt.toISOString(),
         resolved: comment.resolved,
         parentId: comment.parentId,
+        selection: comment.selection ?? null,
       })),
       history: (eventsOf.get(row.id) ?? []).map((event): PaperEventDto => ({
         id: event.id,
@@ -377,9 +381,9 @@ export class PapersRepository {
   async findVersion(
     paperId: string,
     versionId: string,
-  ): Promise<{ id: string; number: number; fileName: string } | null> {
-    const [row] = await this.dataSource.query<{ id: string; number: number; fileName: string }[]>(
-      `SELECT id, number, file_name AS "fileName" FROM paper_versions
+  ): Promise<{ id: string; number: number; fileName: string; pageCount: number | null } | null> {
+    const [row] = await this.dataSource.query<{ id: string; number: number; fileName: string; pageCount: number | null }[]>(
+      `SELECT id, number, file_name AS "fileName", page_count AS "pageCount" FROM paper_versions
        WHERE paper_id = $1 AND id = $2`,
       [paperId, versionId],
     );
@@ -395,8 +399,8 @@ export class PapersRepository {
     return this.dataSource.transaction(async (manager) => {
       const [{ id }] = await manager.query<{ id: string }[]>(
         `INSERT INTO paper_comments (paper_id, version_id, page, x, y, text,
-           author_id, author_name, author_email, author_role)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
+           author_id, author_name, author_email, author_role, selection)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb) RETURNING id`,
         [
           paperId,
           comment.versionId,
@@ -408,6 +412,7 @@ export class PapersRepository {
           by.name,
           by.email,
           role,
+          comment.selection ? JSON.stringify(comment.selection) : null,
         ],
       );
       if (comment.parentId) {

@@ -3210,6 +3210,10 @@ paths:
                   type: number
                 text:
                   type: string
+                selection:
+                  type: string
+                  maxLength: 20000
+                  description: JSON-encoded PdfTextSelection for a root comment, anchored to this immutable PDF version.
                 images:
                   type: array
                   items:
@@ -4875,6 +4879,27 @@ components:
           type: string
         size:
           type: integer
+    PdfTextRect:
+      type: object
+      additionalProperties: false
+      required: [page, x, y, width, height]
+      properties:
+        page: { type: integer, minimum: 1 }
+        x: { type: number, minimum: 0, maximum: 1 }
+        y: { type: number, minimum: 0, maximum: 1 }
+        width: { type: number, exclusiveMinimum: 0, maximum: 1 }
+        height: { type: number, exclusiveMinimum: 0, maximum: 1 }
+    PdfTextSelection:
+      type: object
+      additionalProperties: false
+      required: [quote, rects]
+      properties:
+        quote: { type: string, minLength: 1, maxLength: 4000 }
+        rects:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items: { $ref: "#/components/schemas/PdfTextRect" }
     PaperComment:
       type: object
       required:
@@ -4918,6 +4943,10 @@ components:
         parentId:
           anyOf:
             - type: string
+            - type: "null"
+        selection:
+          anyOf:
+            - $ref: "#/components/schemas/PdfTextSelection"
             - type: "null"
     PaperEvent:
       type: object

@@ -37,3 +37,8 @@ student replies, explicit/idempotent external submission, separate conference
 projects, no source ACL escalation, PKCE linking without email-only merge,
 rejected stale proof/subject takeover, concurrent FTISU refresh, and primary
 FTISU switch retaining both projects.
+
+Text-selection checks persist the quote/normalized rectangles through PostgreSQL,
+reload them through HTTP, reject rectangles outside the PDF, and retain legacy
+point comments/student replies. Legacy-upgrade fixtures stay before identity004
+and project008 even as later migrations (including selection009) are added.

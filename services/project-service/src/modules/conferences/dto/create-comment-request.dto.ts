@@ -43,4 +43,10 @@ export class CreateCommentRequestDto {
   @IsString()
   @MaxLength(4000)
   text?: string;
+
+  /** JSON text selection, with normalized page rectangles, for a root comment. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(20000)
+  selection?: string;
 }

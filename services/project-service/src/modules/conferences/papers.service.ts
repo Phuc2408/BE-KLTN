@@ -40,6 +40,7 @@ import { normalizeEmail } from './emails';
 import { NotificationsService } from './notifications.service';
 import { PapersRepository } from './papers.repository';
 import { countPdfPages, isPdf } from './pdf-pages';
+import { parseCommentSelection } from './comment-selection';
 
 export const MAX_PDF_BYTES = 25 * 1024 * 1024;
 export const MAX_COMMENT_IMAGES = 4;
@@ -291,6 +292,8 @@ export class PapersService {
     if (input.parentId && (!parent || parent.versionId !== version.id)) {
       throw notFound('COMMENT_NOT_FOUND', 'Nhận xét gốc không thuộc phiên bản này.');
     }
+    if (parent && input.selection !== undefined) throw invalid('Đoạn được chọn chỉ thuộc nhận xét gốc.');
+    const selection = parent ? null : parseCommentSelection(input.selection, input.page, version.pageCount);
 
     const attachments = images.map((image) => ({
       id: randomUUID(),
@@ -315,6 +318,7 @@ export class PapersService {
           y: parent?.y ?? input.y,
           text,
           attachments,
+          selection,
         },
         personOf(user),
         role === 'student' ? 'student' : 'advisor',

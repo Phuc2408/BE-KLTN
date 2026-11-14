@@ -51,7 +51,9 @@ async function migrate(name, serviceDir, legacy = false) {
   const files = readdirSync(resolve(serviceDir, 'migrations'))
     .filter((file) => file.endsWith('.cjs'))
     .sort();
-  const selected = legacy ? files.slice(0, -1) : files;
+  // Upgrade from the pre-auth/review schema even as later migrations are added.
+  const boundary = serviceDir === identityDir ? 4 : 8;
+  const selected = legacy ? files.filter((file) => Number(file.slice(0, 3)) < boundary) : files;
   const migrations = selected.map((file) =>
     projectRequire(resolve(serviceDir, 'migrations', file)),
   );
@@ -436,15 +438,40 @@ try {
     'One of three must not approve the paper',
   );
   const rootForm = new FormData();
+  const selection = {
+    quote: 'Selected paragraph',
+    rects: [{ page: 1, x: 0.2, y: 0.3, width: 0.4, height: 0.02 }],
+  };
   for (const [key, value] of Object.entries({
     versionId: v1,
     page: '1',
     x: '0.2',
     y: '0.3',
     text: 'Review question',
+    selection: JSON.stringify(selection),
   }))
     rootForm.append(key, value);
   const comment = await json('POST', `/papers/${paper.id}/comments`, teachers[0], rootForm, 201);
+  assert.deepEqual(
+    comment.selection,
+    selection,
+    'Text selection must persist with the PDF version',
+  );
+  const reloaded = (await json('GET', `/papers/${paper.id}`, teachers[0])).paper;
+  check(
+    reloaded.comments.find((item) => item.id === comment.id)?.selection?.quote === selection.quote,
+    'Reload must retain the quoted paragraph and highlight geometry',
+  );
+  const invalidSelection = new FormData();
+  for (const [key, value] of rootForm.entries()) invalidSelection.append(key, value);
+  invalidSelection.set(
+    'selection',
+    JSON.stringify({
+      ...selection,
+      rects: [{ page: 1, x: 0.9, y: 0.3, width: 0.4, height: 0.02 }],
+    }),
+  );
+  await json('POST', `/papers/${paper.id}/comments`, teachers[0], invalidSelection, 400);
   const replyForm = new FormData();
   for (const [key, value] of Object.entries({
     versionId: v1,
@@ -457,7 +484,10 @@ try {
     replyForm.append(key, value);
   const reply = await json('POST', `/papers/${paper.id}/comments`, student, replyForm, 201);
   check(
-    reply.parentId === comment.id && reply.x === comment.x && reply.authorRole === 'student',
+    reply.parentId === comment.id &&
+      reply.x === comment.x &&
+      reply.authorRole === 'student' &&
+      reply.selection === null,
     'Reply must keep its parent PDF pin',
   );
   current = await json(

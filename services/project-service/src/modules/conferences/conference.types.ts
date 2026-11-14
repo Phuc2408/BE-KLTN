@@ -98,6 +98,11 @@ export interface CommentAttachmentDto {
   size: number;
 }
 
+export interface PdfTextSelection {
+  quote: string;
+  rects: { page: number; x: number; y: number; width: number; height: number }[];
+}
+
 export interface PaperCommentDto {
   id: string;
   versionId: string;
@@ -111,6 +116,7 @@ export interface PaperCommentDto {
   createdAt: string;
   resolved: boolean;
   parentId: string | null;
+  selection?: PdfTextSelection | null;
 }
 
 export interface PaperEventDto {

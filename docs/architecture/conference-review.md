@@ -39,6 +39,14 @@ Sinh viên/giảng viên trao đổi theo thread `parentId`, cùng bài và phi�
 reply giữ vị trí pin của nhận xét gốc. Không cần đánh dấu mọi góp ý đã xử lý để
 được duyệt. Marker `resolved` cũ là dữ liệu tương thích, không làm điều kiện duyệt.
 
+Màn review cho chọn chữ trực tiếp trên PDF để tạo nhận xét ở panel bên cạnh.
+Nhận xét gốc có thể lưu `selection`: đoạn trích `quote` và các hình chữ nhật
+theo số trang/tọa độ tỷ lệ 0–1. Vùng tô sáng giữ đúng khi zoom, tải lại hoặc xem
+lại bản cũ vì luôn gắn với `versionId` bất biến. Reply dùng cùng thread, không
+tạo vùng chọn riêng. Góp ý hình/bảng hoặc PDF scan vẫn dùng chế độ ghim theo điểm.
+Thao tác đọc/bôi đen không tự mở hộp nhập; người dùng chọn **Thêm nhận xét**
+hoặc Ctrl/Command+Alt+M. Trả lời nằm trong cùng thẻ, chọn thẻ đưa về vị trí PDF.
+
 Tải FINAL chỉ trả file. Giảng viên tự nộp lên website hội nghị rồi bấm **Đã nộp**.
 `paper_external_submissions` lưu người/thời điểm/PDF, idempotent theo bài+PDF.
 Sinh viên không xác nhận thay giảng viên. Không có tích hợp tự gửi hội nghị ngoài.
@@ -58,3 +66,8 @@ xác nhận nộp ngoài giả. Không xóa bảng cũ hay ghi đè file source.
 Integration thật trên PostgreSQL riêng kiểm tra upgrade giữ dữ liệu, Admin-only,
 ba reviewer, thêm/bỏ danh sách, stale/concurrent upload-vote, trao đổi, download
 không đổi trạng thái, manual submission và hai hội nghị độc lập.
+
+Migration `009-comment-text-selection.cjs` chỉ thêm cột JSONB nullable; nhận xét
+ghim điểm cũ không cần chuyển đổi. Server kiểm tra đoạn trích, giới hạn vùng chọn,
+tọa độ và số trang của PDF trước khi lưu. Integration kiểm tra lưu/tải lại vùng
+chọn, từ chối tọa độ sai và reply không mang selection riêng.
