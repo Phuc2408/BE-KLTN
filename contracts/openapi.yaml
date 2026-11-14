@@ -909,6 +909,29 @@ paths:
         '400': {$ref: '#/components/responses/BadRequest'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '503': {$ref: '#/components/responses/ServiceUnavailable'}
+  /ai/revisions/regenerate:
+    post:
+      tags: [AI]
+      operationId: regenerateRevision
+      description: >-
+        Another suggestion for one sentence the writer has already seen. The service samples
+        up to three candidates, checks each with the same Verifier as a job, and returns the
+        first one that differs from the sentence and from every text in avoid. Synchronous
+        (a few seconds); nothing is stored and the source is never edited.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/RevisionRegenerateRequest'}
+      responses:
+        '200':
+          description: A new suggestion, or none found
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/RevisionRegenerateResponse'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '503': {$ref: '#/components/responses/ServiceUnavailable'}
   /ai/revisions/{jobId}:
     parameters:
       - $ref: '#/components/parameters/JobId'
@@ -1818,6 +1841,45 @@ components:
             id: {type: string}
             status: {$ref: '#/components/schemas/RevisionJobStatus'}
             cancel_requested: {type: boolean, const: true}
+    RevisionRegenerateRequest:
+      type: object
+      required: [text]
+      properties:
+        text: {type: string, minLength: 1, maxLength: 4000, description: The sentence as a job returned it.}
+        paragraph: {type: [string, 'null'], maxLength: 20000, description: 'Its paragraph, read as context.'}
+        avoid:
+          type: array
+          maxItems: 10
+          items: {type: string}
+          description: Suggestions already shown for this sentence.
+    RevisionRegenerateResponse:
+      type: object
+      required: [success, message, data]
+      properties:
+        success: {type: boolean, const: true}
+        message: {type: string}
+        data:
+          type: object
+          required: [text, status, proposal, proposal_id, diff, reason, checks, attempts]
+          properties:
+            text: {type: string}
+            status:
+              type: string
+              enum: [proposed, no_alternative, skipped, error]
+              description: >-
+                proposed has a new verified suggestion. no_alternative found none that is new and
+                verified. skipped is outside 6-80 words. error is a model request failure.
+            proposal: {type: [string, 'null'], description: Never applied automatically.}
+            proposal_id: {type: [string, 'null']}
+            diff:
+              type: [array, 'null']
+              items: {type: array, minItems: 2, maxItems: 2, items: {type: string}}
+            reason: {type: [string, 'null']}
+            checks:
+              oneOf:
+                - $ref: '#/components/schemas/RevisionChecks'
+                - type: 'null'
+            attempts: {type: integer, minimum: 0}
     RevisionFeedbackRequest:
       type: object
       required: [proposal_id, action]

@@ -277,8 +277,8 @@ Current active Research Assistant issues no plagiarism/report/figure request.
 
 ## Academic revision
 
-Backend routes are implemented; the FE does not call them yet. A job can take
-minutes, so the flow is asynchronous:
+Backend routes are implemented, and the FE's Paper Review uses them for its Academic
+reviewer (`src/features/research`). A job can take minutes, so the flow is asynchronous:
 
 1. `POST /ai/revisions` with `{ text }` answers `202` at once with the job `id` and
    its `sentences`, each with UTF-16 `start`/`end` offsets into the submitted text.
@@ -287,7 +287,10 @@ minutes, so the flow is asynchronous:
    event carries one sentence; sentences most worth revising arrive first, not in
    document order. After a dropped connection, reconnect with `Last-Event-ID`.
 3. `DELETE /ai/revisions/{jobId}` cancels the sentences not yet started.
-4. `POST /ai/revisions/feedback` with `proposal_id` and `action` when the writer
+4. `POST /ai/revisions/regenerate` with `{ text, paragraph, avoid }` when the writer asks
+   for another suggestion; `avoid` lists the suggestions already shown. It answers at once
+   with `status: proposed` and a new verified `proposal`, or `no_alternative`.
+5. `POST /ai/revisions/feedback` with `proposal_id` and `action` when the writer
    accepts, rejects or edits a proposal.
 
 | `status` | Show |
@@ -299,8 +302,12 @@ minutes, so the flow is asynchronous:
 - **Send prose, not LaTeX source.** The service does not parse LaTeX. Given raw source
   in a local test, it split a sentence inside `$...$`, joined a `\section` heading to
   the next sentence, and returned proposals without that heading or a `$`, so applying
-  them would damage the document. Extracting prose from the editor and mapping
-  proposals back to the source is still open integration work.
+  them would damage the document. The FE sends only prose paragraphs, each a verbatim
+  slice of the source (`src/features/research/utils/latexProse.ts`: no preamble, headings,
+  display math, figures, tables or comments), maps every sentence back by its offsets,
+  drops sentences or proposals with unbalanced `$` or braces, and trims the line break a
+  sentence may carry before replacing it. Inline math, `\cite` and `\ref` stay: the
+  service masks them and restores them unchanged.
 - **Never apply a proposal automatically.** Blind evaluation still found about 2-4
   harmful proposals per 100 sentences, so the writer must approve each one.
 - **`p_revise` is for ordering only.** It is not a safety signal.
