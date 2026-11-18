@@ -8,6 +8,7 @@ describe('resolveBannedAt', () => {
   function account(overrides: Partial<AccountOrmEntity>): AccountOrmEntity {
     return {
       id: '22222222-2222-4222-8222-222222222222',
+      studentCode: null, identityFullName: null, identityRoles: ['Student'],
       email: 'target@example.com',
       passwordHash: 'not-returned',
       authProvider: 'local', ftisuIssuer: null, ftisuSubject: null, ftisuRoles: [],

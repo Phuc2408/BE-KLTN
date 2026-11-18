@@ -13,6 +13,7 @@
     "lint": "eslint \"{src,test}/**/*.ts\"",
     "test": "jest --runInBand",
     "test:smoke": "node test/smoke.mjs",
+    "test:review": "node test/review-workflow.integration.mjs",
     "migration:run": "npm run build && npm run migration:run:prod",
     "migration:run:prod": "typeorm migration:run -d dist/database/data-source.js",
     "migration:revert": "npm run build && typeorm migration:revert -d dist/database/data-source.js"

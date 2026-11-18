@@ -10,9 +10,14 @@ export class UsersRepository {
     accountId: string,
     firstName: string,
     lastName: string,
+    fullName?: string,
   ): Promise<AccountOrmEntity> {
     const repository = this.dataSource.getRepository(AccountOrmEntity);
-    await repository.update(accountId, { firstName, lastName });
+    await repository.update(accountId, {
+      firstName,
+      lastName,
+      identityFullName: fullName ?? `${firstName} ${lastName}`.trim(),
+    });
     return repository.findOneByOrFail({ id: accountId });
   }
 }

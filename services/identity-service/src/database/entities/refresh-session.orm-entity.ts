@@ -14,6 +14,9 @@ export class RefreshSessionOrmEntity {
   @Column({ name: 'token_hash', type: 'char', length: 64, unique: true })
   tokenHash!: string;
 
+  @Column({ type: 'text', default: 'openid profile email' })
+  scope!: string;
+
   @Column({ name: 'expires_at', type: 'timestamptz' })
   expiresAt!: Date;
 

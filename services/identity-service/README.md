@@ -7,14 +7,14 @@ service's database.
 
 ## Public endpoints
 
-All endpoints match `contracts/openapi.yaml`:
+Canonical auth follows the FTISU schema; see [wire contract and rollout](../../docs/integrations/auth-contract.md).
+Browser local/FTISU sessions use opaque HttpOnly cookies. Endpoints match `contracts/openapi.yaml`:
 
-- `POST /api/auth/register`
-- `POST /api/auth/login`
-- `POST /api/auth/refresh`
-- `POST /api/auth/logout`
-- `POST /api/auth/forgot-password`
-- `POST /api/auth/reset-password`
+- `POST /api/v1/auth/register|login|refresh|logout|forgot-password|reset-password|change-password|verify`
+- `GET /api/v1/auth/me`, `GET /api/v1/oauth/jwks`
+- `GET /api/auth/config`, `GET /api/auth/local/session`, `POST /api/auth/local/refresh|logout`
+- FTISU OAuth/BFF: `/api/auth/ftisu/*`, including explicit `POST .../link/start`
+- Old `/api/auth/login|register|refresh|logout|forgot-password|reset-password` remain deprecated compatibility endpoints.
 - `GET /api/users/profile`
 - `PATCH /api/users/profile`
 - `GET /api/admin/stats`
@@ -34,6 +34,7 @@ docker compose --env-file deploy/local/.env -f deploy/local/compose.yaml up -d p
 Copy-Item services/identity-service/.env.example services/identity-service/.env
 Set-Location services/identity-service
 npm ci
+npm run auth:create-key
 npm run migration:run
 npm run start:dev
 ```
@@ -95,8 +96,8 @@ transactions, and a controller never reaches a repository directly. `users` and
 - Password reset consumes a one-time token and revokes all sessions.
 - Forgot-password responses do not reveal whether an email exists.
 - `RETURN_PASSWORD_RESET_URL` is for local development only and must be `false`
-  outside development. Notification delivery will be delegated to the future
-  notification service.
+  outside development. Canonical recovery always omits resetUrl and sends SMTP
+  email; Compose uses Mailpit locally. FTISU handles its own recovery email.
 - An administrator cannot ban their own account, which keeps at least one
   active administrator in place.
 - Banning revokes every refresh session of the target account in the same

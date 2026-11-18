@@ -20,6 +20,7 @@ async function main(): Promise<void> {
     if (!account) {
       throw new Error(`No account is registered with ${email}`);
     }
+    if (account.authProvider !== 'local') throw new Error('FTISU roles must be changed at FTISU.');
 
     if (account.role !== 'admin') {
       await accounts.update(account.id, { role: 'admin' });

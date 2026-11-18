@@ -1,6 +1,6 @@
 # Frontend endpoint matrix
 
-Last updated: 2026-11-12
+Last updated: 2026-11-14
 
 Checked against current `FE-KLTN` service calls, hooks, transport routing and UI.
 Backend status describes checked-in contracts/service routing, not a live
@@ -10,9 +10,13 @@ The canonical project/file/compile migration is complete in the FE.
 | Area | Canonical gateway API | Backend | Current FE behavior |
 |---|---|---|---|
 | FTISU login/account | `/auth/ftisu/*` | Optional OAuth/OIDC + server-held session implemented; real client registration pending | Login/register button, callback completion, cookie session, profile/password tools. Direct login/registration stays disabled unless explicitly permitted. See [activation guide](../docs/integrations/ftisu.md). |
-| Auth | `/auth/register`, `/auth/login`, `/auth/refresh`, `/auth/logout` | Implemented | Canonical calls, Bearer tokens, shared refresh/retry, safe internal `next` redirect. |
-| Password | `/auth/forgot-password`, `/auth/reset-password` | Implemented | Connected forms; development response may contain `resetUrl`. |
-| Profile | `GET, PATCH /users/profile` | Implemented; academic role extension pending | Loads profile and updates name fields. Conference creation additionally checks `academicRole`. |
+| Auth | `/v1/auth/*`, `/auth/config`, `/auth/local/session|refresh|logout` | FTISU-compatible local schema; old `/auth/*` deprecated | snake_case TokenSet/User; browser uses HttpOnly cookies, shared refresh/retry and safe `next`. |
+| Password | `/v1/auth/forgot-password|reset-password|change-password` | SMTP delivery, one-use reset, other-session revocation | No reset URL in API; forgot returns direct Message as documented by FTISU. |
+| Profile/link | `GET, PATCH /users/profile`, `POST /auth/ftisu/link/start` | UUID AIO independent from opaque FTISU subject | Profile names local or provider-managed; explicit FTISU link keeps projects and revokes old local sessions. |
+| Conference management | `/conferences`, settings/members/reviewers/groups/invites | Admin only for management | Lecturer sees assigned PDFs; students join their groups. No source ACL grant. |
+| PDF review | `/papers/*`, `.../versions`, `.../review`, comments | Votes per PDF and current reviewer list; reply threads | Explicit versionId, unanimity, new PDF starts new round; student can reply anytime. |
+| External submission | `POST /papers/{paperId}/external-submissions` | Assigned lecturer confirms approved current PDF, idempotent | “Đã nộp” separate from FINAL download; stores actor/time/version. |
+| Separate conferences | Existing project clone + conference paper create | One project per paper | Student copies content into another project; no review or membership transfer. |
 | Admin | `/admin/stats`, `/admin/users`, status/reset/revoke/audit routes | Implemented | Uses `clientApi` `/admin/*`; admin guard, ban/unban, reset, session revocation, audit display. |
 | Projects | `GET, POST /projects`, `GET, DELETE /projects/{projectId}` | Implemented | Canonical IDs; list sends `view=all/shared/archived/trashed` plus optional trimmed `search`. |
 | Project actions | `PATCH .../title`, `POST .../clone`, `PATCH .../main-entry`, `PATCH .../status` | Implemented | Rename, clone, main-entry selection, archive, trash and restore are connected. |
