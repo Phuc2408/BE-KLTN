@@ -95,7 +95,7 @@ export class ContractAuthController {
     @Req() req: ContextualRequest,
   ): Promise<AuthEnvelope<{ message: string }>> {
     await this.service.logout(input, req.headers.authorization);
-    return authResult({ message: 'Đã đăng xuất.' });
+    return authResult({ message: 'Signed out.' });
   }
   @Get('me')
   @UseGuards(AccessTokenGuard)

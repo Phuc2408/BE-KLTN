@@ -53,7 +53,7 @@ export class FtisuProvider {
 
   assertEnabled(): void {
     if (!this.options.enabled)
-      throw new ApiException('FTISU_NOT_CONFIGURED', 'Đăng nhập FTISU chưa sẵn sàng.', 503);
+      throw new ApiException('FTISU_NOT_CONFIGURED', 'FTISU sign-in is not available yet.', 503);
   }
 
   async discovery(): Promise<Discovery> {
@@ -144,7 +144,7 @@ export class FtisuProvider {
         (!Array.isArray(user.roles) ||
           user.roles.some((role) => !['Admin', 'Staff', 'Lecturer', 'Student'].includes(role))))
     ) {
-      throw new ApiException('FTISU_INVALID_IDENTITY', 'FTISU trả về danh tính không hợp lệ.', 401);
+      throw new ApiException('FTISU_INVALID_IDENTITY', 'FTISU returned an invalid identity.', 401);
     }
     return user;
   }
@@ -194,7 +194,7 @@ export class FtisuProvider {
       return claims.sub;
     } catch (error) {
       if (error instanceof ApiException && error.getStatus() === 503) throw error;
-      throw new ApiException('FTISU_ID_TOKEN_INVALID', 'Không xác minh được danh tính FTISU.', 401);
+      throw new ApiException('FTISU_ID_TOKEN_INVALID', 'Could not verify the FTISU identity.', 401);
     }
   }
 
@@ -253,7 +253,7 @@ export class FtisuProvider {
           }),
     });
     if (response.success === false) throw providerUnavailable();
-    return response.data ?? { message: response.message ?? 'Yêu cầu đã được xử lý.' };
+    return response.data ?? { message: response.message ?? 'The request was processed.' };
   }
 
   private assertDirectAuth(): void {
@@ -261,7 +261,7 @@ export class FtisuProvider {
     if (!this.options.directAuth)
       throw new ApiException(
         'FTISU_DIRECT_AUTH_DISABLED',
-        'Ứng dụng chưa bật đăng nhập/đăng ký FTISU trực tiếp. Hãy dùng nút Tiếp tục với FTISU.',
+        'Direct FTISU sign-in and sign-up are not enabled. Use the Continue with FTISU button.',
         403,
       );
   }
@@ -338,7 +338,7 @@ export class FtisuProvider {
         if (response.status === 429)
           throw new ApiException(
             'FTISU_RATE_LIMITED',
-            'FTISU đang giới hạn yêu cầu. Hãy thử lại sau.',
+            'FTISU is rate limiting requests. Try again later.',
             429,
             { retryAfter: response.headers.get('retry-after') },
           );
@@ -361,7 +361,7 @@ export class FtisuProvider {
         if (known.includes(normalized))
           throw new ApiException(
             `FTISU_${normalized}`,
-            'FTISU không chấp nhận yêu cầu. Hãy kiểm tra thông tin tài khoản hoặc quyền ứng dụng.',
+            'FTISU did not accept the request. Check the account details or the application’s permissions.',
             response.status >= 400 && response.status < 500 ? response.status : 503,
           );
         throw providerUnavailable();
@@ -379,7 +379,7 @@ export class FtisuProvider {
 function providerUnavailable(): ApiException {
   return new ApiException(
     'FTISU_UNAVAILABLE',
-    'Không kết nối được dịch vụ FTISU. Hãy thử lại sau.',
+    'Could not reach the FTISU service. Try again later.',
     503,
   );
 }

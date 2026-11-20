@@ -53,7 +53,7 @@ export class ContractAuthService {
     const login = await this.auth.login(input.email, input.password, context, scope);
     const account = await this.accounts.findAccountById(login.userId);
     if (!account)
-      throw new ApiException('INVALID_CREDENTIALS', 'Email hoặc mật khẩu không đúng.', 401);
+      throw new ApiException('INVALID_CREDENTIALS', 'The email or password is incorrect.', 401);
     return {
       ...(await this.tokenSet(login.accessToken, login.refreshToken)),
       user: this.user(account, scope),
@@ -78,18 +78,18 @@ export class ContractAuthService {
     this.assertPasswords(input.password, input.confirm_password);
     const studentCode = input.student_code.trim();
     if (!studentCode)
-      throw new ApiException('VALIDATION_ERROR', 'Mã sinh viên không được trống.', 400);
+      throw new ApiException('VALIDATION_ERROR', 'The student ID cannot be empty.', 400);
     let email = input.personal_email;
     if (input.email_kind === 'UIT') {
       const domain = this.config.get<string>('auth.uitEmailDomain');
       if (!domain)
         throw new ApiException(
           'UNAUTHORIZED_CLIENT',
-          'Chưa cấu hình email UIT cho chế độ local. Hãy chọn email cá nhân.',
+          'UIT email is not set up for local accounts. Choose a personal email.',
           403,
         );
       if (!/^[a-zA-Z0-9._-]+$/.test(studentCode))
-        throw new ApiException('VALIDATION_ERROR', 'Mã sinh viên không hợp lệ.', 400);
+        throw new ApiException('VALIDATION_ERROR', 'The student ID is invalid.', 400);
       email = `${studentCode}@${domain}`;
     }
     await this.auth.register({
@@ -98,7 +98,7 @@ export class ContractAuthService {
       password: input.password,
       studentCode,
     });
-    return { message: 'Đã tạo tài khoản sinh viên.' };
+    return { message: 'Student account created.' };
   }
 
   async logout(input: ContractLogoutRequest, authorization: string | undefined): Promise<void> {
@@ -106,7 +106,7 @@ export class ContractAuthService {
       const token = authorization.slice(7);
       const account = await this.auth.authenticateAccessToken(token);
       if (account.authProvider !== 'local')
-        throw new ApiException('INVALID_TOKEN', 'Hãy dùng phiên FTISU để đăng xuất.', 401);
+        throw new ApiException('INVALID_TOKEN', 'Use the FTISU session to sign out.', 401);
       const claims = await this.tokens.verifyAccessToken(token);
       await this.accounts.revokeBySession(claims.sid, account.id);
       return;
@@ -114,7 +114,7 @@ export class ContractAuthService {
     if (!input.refresh_token || !input.client_id)
       throw new ApiException(
         'INVALID_REQUEST',
-        'Cần access token hoặc refresh_token và client_id.',
+        'An access token, or a refresh_token and client_id, is required.',
         400,
       );
     this.assertClient(
@@ -136,7 +136,7 @@ export class ContractAuthService {
     if (!authorization?.startsWith('Basic ') || !this.config.get<string>('auth.clientSecret')) {
       throw new ApiException(
         'UNAUTHORIZED_CLIENT',
-        'Chỉ confidential client được kiểm tra token.',
+        'Only a confidential client can verify tokens.',
         403,
       );
     }
@@ -181,9 +181,9 @@ export class ContractAuthService {
   ): Promise<{ message: string }> {
     this.assertPasswords(input.new_password, input.confirm_password);
     if (account.authProvider !== 'local')
-      throw new ApiException('UNAUTHORIZED_CLIENT', 'Mật khẩu được quản lý bởi FTISU.', 403);
+      throw new ApiException('UNAUTHORIZED_CLIENT', 'The password is managed by FTISU.', 403);
     if (!(await this.passwords.verify(input.current_password, account.passwordHash))) {
-      throw new ApiException('VALIDATION_ERROR', 'Mật khẩu hiện tại không đúng.', 400);
+      throw new ApiException('VALIDATION_ERROR', 'The current password is incorrect.', 400);
     }
     const claims = await this.tokens.verifyAccessToken(authorization.slice(7));
     if (
@@ -195,17 +195,17 @@ export class ContractAuthService {
     ) {
       throw new ApiException(
         'INVALID_TOKEN',
-        'Phiên hoặc mật khẩu đã thay đổi. Hãy đăng nhập lại.',
+        'The session or password changed. Please sign in again.',
         401,
       );
     }
-    return { message: 'Đã đổi mật khẩu; các phiên khác đã đăng xuất.' };
+    return { message: 'Password changed; your other sessions were signed out.' };
   }
 
   assertPasswords(password: string, confirmation: string): void {
     if (password !== confirmation)
-      throw new ApiException('VALIDATION_ERROR', 'Mật khẩu xác nhận không khớp.', 400, {
-        confirm_password: ['Mật khẩu xác nhận không khớp.'],
+      throw new ApiException('VALIDATION_ERROR', 'The passwords do not match.', 400, {
+        confirm_password: ['The passwords do not match.'],
       });
   }
 
@@ -223,7 +223,7 @@ export class ContractAuthService {
     const claims = await this.tokens.verifyAccessToken(access);
     const account = await this.accounts.findAccountById(claims.sub);
     if (!account)
-      throw new ApiException('INVALID_TOKEN', 'Không tìm thấy tài khoản của phiên.', 401);
+      throw new ApiException('INVALID_TOKEN', 'The session’s account was not found.', 401);
     const publicToken = await this.tokens.issuePublicAccessToken(account, claims.sid, claims.scope);
     return {
       access_token: publicToken,
@@ -239,7 +239,7 @@ export class ContractAuthService {
     if (!scopes.length || scopes.some((scope) => !['openid', 'profile', 'email'].includes(scope))) {
       throw new ApiException(
         'INVALID_SCOPE',
-        'Ứng dụng local chỉ được cấp openid profile email.',
+        'The local client is granted only openid profile email.',
         400,
       );
     }
@@ -265,7 +265,7 @@ export class ContractAuthService {
         id = basicId;
         secret = basicSecret;
       } catch {
-        throw new ApiException('INVALID_CLIENT', 'Thông tin ứng dụng không hợp lệ.', 401);
+        throw new ApiException('INVALID_CLIENT', 'The client details are invalid.', 401);
       }
     }
     const expected = this.config.get<string>('auth.clientSecret');
@@ -273,7 +273,7 @@ export class ContractAuthService {
       id !== this.clientId() ||
       ((expected || confidential) && !same(secret ?? '', expected ?? ''))
     ) {
-      throw new ApiException('INVALID_CLIENT', 'Thông tin ứng dụng không hợp lệ.', 401);
+      throw new ApiException('INVALID_CLIENT', 'The client details are invalid.', 401);
     }
   }
 }

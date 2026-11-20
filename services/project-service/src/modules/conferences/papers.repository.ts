@@ -423,7 +423,7 @@ export class PapersRepository {
         if (!parent.length)
           throw new ApiException(
             'COMMENT_NOT_FOUND',
-            'Nhận xét gốc không thuộc phiên bản này.',
+            'The parent comment is not on this version.',
             404,
           );
         await manager.query('UPDATE paper_comments SET parent_id=$2 WHERE id=$1', [
@@ -512,7 +512,7 @@ export class PapersRepository {
       if (!paper.versionId || paper.versionId !== versionId) {
         throw new ApiException(
           'PAPER_VERSION_STALE',
-          'Đã có PDF mới. Hãy mở phiên bản hiện tại để review.',
+          'A newer PDF exists. Open the current version to review it.',
           409,
         );
       }
@@ -548,7 +548,7 @@ export class PapersRepository {
       if (!versionId || paper.versionId !== versionId || paper.approvedVersionId !== versionId) {
         throw new ApiException(
           'PAPER_VERSION_STALE',
-          'Cần đúng PDF hiện tại đã được tất cả giảng viên duyệt.',
+          'This needs the current PDF approved by every lecturer.',
           409,
         );
       }
@@ -560,7 +560,7 @@ export class PapersRepository {
       if (inserted.length)
         await manager.query(
           `INSERT INTO paper_events(paper_id,type,by_id,by_name,by_email,note,version_number)
-         VALUES($1,'completed',$2,$3,$4,'Giảng viên xác nhận đã nộp PDF lên hội nghị bên ngoài.',$5)`,
+         VALUES($1,'completed',$2,$3,$4,'A lecturer confirmed the PDF was submitted to the conference.',$5)`,
           [paperId, by.id, by.name, by.email, paper.number],
         );
       await manager.query('SELECT recompute_paper_review($1)', [paperId]);
@@ -581,7 +581,7 @@ export class PapersRepository {
     if (!assignments.length)
       throw new ApiException(
         'CONFERENCE_FORBIDDEN',
-        'Bạn không còn được phân công review tại hội nghị này.',
+        'You are no longer assigned to review this conference.',
         403,
       );
   }
@@ -605,7 +605,7 @@ export class PapersRepository {
       'SELECT conference_id AS "conferenceId",approved_version_id AS "approvedVersionId" FROM papers WHERE id=$1 FOR UPDATE',
       [paperId],
     );
-    if (!paper) throw new ApiException('PAPER_NOT_FOUND', 'Không tìm thấy bài.', 404);
+    if (!paper) throw new ApiException('PAPER_NOT_FOUND', 'Paper not found.', 404);
     const [version] = await manager.query<{ id: string; number: number }[]>(
       'SELECT id,number FROM paper_versions WHERE paper_id=$1 ORDER BY number DESC LIMIT 1',
       [paperId],

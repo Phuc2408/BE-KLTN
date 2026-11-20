@@ -68,9 +68,9 @@ describe('ConferencesService', () => {
 
   describe('cleanSettings', () => {
     it('rejects an empty name, an impossible deadline and a page limit below one', () => {
-      expect(() => cleanSettings({ name: '  ' })).toThrow('Tên hội nghị');
-      expect(() => cleanSettings({ name: 'A', deadline: '2026-02-30' })).toThrow('Hạn nộp');
-      expect(() => cleanSettings({ name: 'A', maxPages: -2 })).toThrow('Số trang');
+      expect(() => cleanSettings({ name: '  ' })).toThrow('conference name');
+      expect(() => cleanSettings({ name: 'A', deadline: '2026-02-30' })).toThrow('deadline is invalid');
+      expect(() => cleanSettings({ name: 'A', maxPages: -2 })).toThrow('page limit');
     });
 
     it('treats an empty deadline and a zero page limit as none', () => {

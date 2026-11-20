@@ -88,7 +88,7 @@ export class ConferencesService {
 
   async create(input: CreateConferenceRequestDto, user: AuthenticatedUser): Promise<ConferenceDto> {
     if (!canRunConferences(user)) {
-      throw forbidden('Chỉ Admin mới được tạo hội nghị.');
+      throw forbidden('Only an administrator can create a conference.');
     }
     const settings = cleanSettings(input);
     const advisor = personOf(user);
@@ -104,8 +104,8 @@ export class ConferencesService {
     );
     await this.notifications.notify(
       memberEmails,
-      `Bạn được mời vào ${settings.name}`,
-      `${advisor.name} đã thêm bạn vào hội nghị.`,
+      `You were invited to ${settings.name}`,
+      `${advisor.name} added you to the conference.`,
       conferenceHref(conferenceId),
     );
     return this.conferenceDto(conferenceId, 'admin');
@@ -116,7 +116,7 @@ export class ConferencesService {
     input: ConferenceSettingsRequestDto,
     user: AuthenticatedUser,
   ): Promise<ConferenceDto> {
-    await this.access.requireManager(conferenceId, user, 'Chỉ Admin mới sửa được cài đặt.');
+    await this.access.requireManager(conferenceId, user, 'Only an administrator can change the settings.');
     await this.conferences.update(conferenceId, cleanSettings(input));
     return this.conferenceDto(conferenceId, 'admin');
   }
@@ -157,14 +157,14 @@ export class ConferencesService {
     const conference = await this.access.requireManager(
       conferenceId,
       user,
-      'Chỉ Admin mới quản lý được thành viên.',
+      'Only an administrator can manage members.',
     );
     const next = uniqueEmails(emails).filter((email) => email !== conference.advisorEmail);
     const added = await this.conferences.replaceMembers(conferenceId, next);
     await this.notifications.notify(
       added,
-      `Bạn được mời vào ${conference.name}`,
-      `${conference.advisorName} đã thêm bạn vào hội nghị.`,
+      `You were invited to ${conference.name}`,
+      `${conference.advisorName} added you to the conference.`,
       conferenceHref(conferenceId),
     );
     return this.conferenceDto(conferenceId, 'admin');
@@ -178,15 +178,15 @@ export class ConferencesService {
     const conference = await this.access.requireManager(
       conferenceId,
       user,
-      'Chỉ Admin mới phân công giảng viên.',
+      'Only an administrator can assign lecturers.',
     );
     const wanted = uniqueEmails(emails);
-    if (!wanted.length) throw invalid('Cần ít nhất một giảng viên được phân công.');
+    if (!wanted.length) throw invalid('Assign at least one lecturer.');
     await this.conferences.replaceReviewers(conferenceId, wanted);
     await this.notifications.notify(
       wanted.filter((email) => !conference.reviewers.some((reviewer) => reviewer.email === email)),
-      `Bạn được phân công review tại ${conference.name}`,
-      'Bạn có thể xem PDF, trao đổi và duyệt các bài trong hội nghị này.',
+      `You were assigned to review ${conference.name}`,
+      'You can view the PDFs, discuss and review the papers in this conference.',
       conferenceHref(conferenceId),
     );
     return this.conferenceDto(conferenceId, 'admin');
@@ -194,14 +194,14 @@ export class ConferencesService {
 
   /** Issues a new join link; the old one stops working. */
   async regenerateInvite(conferenceId: string, user: AuthenticatedUser): Promise<ConferenceDto> {
-    await this.access.requireManager(conferenceId, user, 'Chỉ Admin mới đổi được link mời.');
+    await this.access.requireManager(conferenceId, user, 'Only an administrator can change the invite link.');
     await this.conferences.setInviteCode(conferenceId, newInviteCode());
     return this.conferenceDto(conferenceId, 'admin');
   }
 
   /** Removes the conference with its groups, papers and their files; projects stay. */
   async delete(conferenceId: string, user: AuthenticatedUser): Promise<EmptyResponseDto> {
-    await this.access.requireManager(conferenceId, user, 'Chỉ Admin mới xoá được hội nghị.');
+    await this.access.requireManager(conferenceId, user, 'Only an administrator can delete a conference.');
     const fileIds = await this.papers.fileIdsInConference(conferenceId);
     await this.conferences.delete(conferenceId);
     await this.storage.remove(fileIds);
@@ -236,7 +236,7 @@ export class ConferencesService {
     if (group && current && current.id !== group.id) {
       throw conflict(
         'ALREADY_IN_GROUP',
-        `Bạn đã thuộc ${current.name} trong hội nghị này. Nhờ Admin chuyển nhóm nếu cần.`,
+        `You are already in ${current.name} in this conference. Ask an administrator to move you if needed.`,
       );
     }
 
@@ -244,16 +244,16 @@ export class ConferencesService {
       await this.conferences.addMembers(conference.id, [person.email]);
       await this.notifications.notify(
         [conference.advisorEmail],
-        `${person.name} đã tham gia ${conference.name}`,
-        `${person.email} tham gia qua link mời${group ? ` của ${group.name}` : ''}.`,
+        `${person.name} joined ${conference.name}`,
+        `${person.email} joined through the invite link${group ? ` of ${group.name}` : ''}.`,
         conferenceHref(conference.id),
       );
     }
     if (group && !current) {
       await this.notifications.notify(
         group.memberEmails,
-        `${person.name} đã vào ${group.name}`,
-        `${person.email} tham gia nhóm qua link mời.`,
+        `${person.name} joined ${group.name}`,
+        `${person.email} joined the group through its invite link.`,
         conferenceHref(conference.id),
       );
       await this.conferences.addGroupMembers(group.id, conference.id, [person.email]);
@@ -270,10 +270,10 @@ export class ConferencesService {
     user: AuthenticatedUser,
   ): Promise<ConferenceGroupDto> {
     const { conference, role } = await this.access.requireConference(conferenceId, user);
-    if (!canRunConferences(user)) throw forbidden('Chỉ Admin mới được tạo nhóm.');
+    if (!canRunConferences(user)) throw forbidden('Only an administrator can create groups.');
     const person = personOf(user);
     if (role === 'student' && (await this.conferences.groupOfMember(conferenceId, person.email))) {
-      throw conflict('ALREADY_IN_GROUP', 'Bạn đã thuộc một nhóm trong hội nghị này.');
+      throw conflict('ALREADY_IN_GROUP', 'You are already in a group in this conference.');
     }
     const groupName = await this.cleanGroupName(conferenceId, name);
     const groupId = await this.withUniqueName(groupName, () =>
@@ -287,8 +287,8 @@ export class ConferencesService {
     if (role === 'student') {
       await this.notifications.notify(
         [conference.advisorEmail],
-        `${person.name} đã tạo ${groupName}`,
-        `${person.email} đã tạo nhóm trong ${conference.name}.`,
+        `${person.name} created ${groupName}`,
+        `${person.email} created a group in ${conference.name}.`,
         conferenceHref(conferenceId),
       );
     }
@@ -303,7 +303,7 @@ export class ConferencesService {
     user: AuthenticatedUser,
   ): Promise<ConferenceGroupDto> {
     const { group, role } = await this.access.requireGroup(conferenceId, groupId, user);
-    if (!canRunConferences(user)) throw forbidden('Chỉ Admin mới đổi được tên nhóm.');
+    if (!canRunConferences(user)) throw forbidden('Only an administrator can rename groups.');
     const groupName = await this.cleanGroupName(conferenceId, name, group.id);
     await this.withUniqueName(groupName, () => this.conferences.renameGroup(group.id, groupName));
     return this.groupDto(group.id, role);
@@ -316,12 +316,12 @@ export class ConferencesService {
     user: AuthenticatedUser,
   ): Promise<EmptyResponseDto> {
     const { group } = await this.access.requireGroup(conferenceId, groupId, user);
-    if (!canRunConferences(user)) throw forbidden('Chỉ Admin mới xoá được nhóm.');
+    if (!canRunConferences(user)) throw forbidden('Only an administrator can delete groups.');
     const paperCount = await this.conferences.paperCountInGroup(group.id);
     if (paperCount > 0) {
       throw conflict(
         'GROUP_HAS_PAPERS',
-        `${group.name} còn ${paperCount} bài. Gỡ các bài khỏi hội nghị trước khi xoá nhóm.`,
+        `${group.name} still has ${paperCount} ${paperCount === 1 ? 'paper' : 'papers'}. Remove them from the conference before deleting the group.`,
       );
     }
     await this.conferences.deleteGroup(group.id);
@@ -334,7 +334,7 @@ export class ConferencesService {
     user: AuthenticatedUser,
   ): Promise<ConferenceGroupDto> {
     const { group, role } = await this.access.requireGroup(conferenceId, groupId, user);
-    if (!canRunConferences(user)) throw forbidden('Chỉ Admin mới đổi được link mời nhóm.');
+    if (!canRunConferences(user)) throw forbidden('Only an administrator can change a group’s invite link.');
     await this.conferences.setGroupInviteCode(group.id, newInviteCode());
     return this.groupDto(group.id, role);
   }
@@ -351,16 +351,16 @@ export class ConferencesService {
     user: AuthenticatedUser,
   ): Promise<ConferenceGroupDto> {
     const { conference, group, role } = await this.access.requireGroup(conferenceId, groupId, user);
-    if (!canRunConferences(user)) throw forbidden('Chỉ Admin mới thêm được thành viên nhóm.');
+    if (!canRunConferences(user)) throw forbidden('Only an administrator can add group members.');
     const wanted = uniqueEmails(emails).filter((email) => !group.memberEmails.includes(email));
     if (wanted.includes(conference.advisorEmail)) {
-      throw invalid('Người hướng dẫn không thuộc nhóm nào.');
+      throw invalid('Lecturers do not belong to groups.');
     }
     const taken = await this.conferences.groupNamesOf(conference.id, wanted);
     if (taken.size > 0) {
       throw conflict(
         'ALREADY_IN_GROUP',
-        `${[...taken].map(([email, name]) => `${email} đã thuộc ${name}`).join(', ')}.`,
+        `${[...taken].map(([email, name]) => `${email} is already in ${name}`).join(', ')}.`,
       );
     }
     if (wanted.length === 0) return toGroupDto(group, role);
@@ -372,7 +372,7 @@ export class ConferencesService {
     } catch (error) {
       // Someone joined another group between the check and the insert.
       if (isUniqueViolation(error)) {
-        throw conflict('ALREADY_IN_GROUP', 'Có người vừa vào nhóm khác. Tải lại rồi thử lại.');
+        throw conflict('ALREADY_IN_GROUP', 'Someone just joined another group. Reload and try again.');
       }
       throw error;
     }
@@ -381,15 +381,15 @@ export class ConferencesService {
     if (newcomers.length > 0 && role === 'student') {
       await this.notifications.notify(
         [conference.advisorEmail],
-        `${group.name} thêm ${newcomers.length} người vào ${conference.name}`,
-        `${person.name} đã thêm ${newcomers.join(', ')}.`,
+        `${group.name} added ${newcomers.length} ${newcomers.length === 1 ? 'person' : 'people'} to ${conference.name}`,
+        `${person.name} added ${newcomers.join(', ')}.`,
         conferenceHref(conference.id),
       );
     }
     await this.notifications.notify(
       wanted,
-      `Bạn được thêm vào ${group.name}`,
-      `${person.name} thêm bạn vào ${group.name} của ${conference.name}.`,
+      `You were added to ${group.name}`,
+      `${person.name} added you to ${group.name} in ${conference.name}.`,
       conferenceHref(conference.id),
     );
     return this.groupDto(group.id, role);
@@ -405,14 +405,14 @@ export class ConferencesService {
     const { conference, group, role } = await this.access.requireGroup(conferenceId, groupId, user);
     const target = normalizeEmail(email);
     if (!canRunConferences(user) && target !== normalizeEmail(user.email)) {
-      throw forbidden('Chỉ Admin mới bỏ được thành viên khác khỏi nhóm.');
+      throw forbidden('Only an administrator can remove other members from a group.');
     }
     await this.conferences.removeGroupMember(group.id, target);
     if (canRunConferences(user)) {
       await this.notifications.notify(
         [target],
-        `Bạn đã được chuyển khỏi ${group.name}`,
-        `${conference.advisorName} cập nhật nhóm trong ${conference.name}.`,
+        `You were moved out of ${group.name}`,
+        `${conference.advisorName} updated the groups in ${conference.name}.`,
         conferenceHref(conference.id),
       );
     }
@@ -427,12 +427,12 @@ export class ConferencesService {
     user: AuthenticatedUser,
   ): Promise<{ notified: number }> {
     const { conference, group } = await this.access.requireGroup(conferenceId, groupId, user);
-    if (!canRunConferences(user)) throw forbidden('Chỉ Admin mới gửi nhắc nhở.');
-    const deadline = conference.deadline ? ` Hạn nộp: ${conference.deadline}.` : '';
+    if (!canRunConferences(user)) throw forbidden('Only an administrator can send reminders.');
+    const deadline = conference.deadline ? ` Deadline: ${conference.deadline}.` : '';
     await this.notifications.notify(
       group.memberEmails,
-      `Nhắc nhở: ${group.name}`,
-      `${note.trim() || `${conference.advisorName} nhắc nhóm hoàn thiện và gửi bài.`}${deadline}`,
+      `Reminder: ${group.name}`,
+      `${note.trim() || `${conference.advisorName} reminds the group to finish and submit the paper.`}${deadline}`,
       conferenceHref(conference.id),
     );
     return { notified: group.memberEmails.length };
@@ -461,9 +461,9 @@ export class ConferencesService {
     exceptId?: string,
   ): Promise<string> {
     const trimmed = name.trim();
-    if (!trimmed) throw invalid('Tên nhóm không được để trống.');
+    if (!trimmed) throw invalid('The group name cannot be empty.');
     if (await this.conferences.groupNameTaken(conferenceId, trimmed, exceptId)) {
-      throw conflict('GROUP_NAME_TAKEN', `Đã có nhóm tên “${trimmed}”.`);
+      throw conflict('GROUP_NAME_TAKEN', `A group named “${trimmed}” already exists.`);
     }
     return trimmed;
   }
@@ -473,7 +473,7 @@ export class ConferencesService {
     try {
       return await write();
     } catch (error) {
-      if (isUniqueViolation(error)) throw conflict('GROUP_NAME_TAKEN', `Đã có nhóm tên “${name}”.`);
+      if (isUniqueViolation(error)) throw conflict('GROUP_NAME_TAKEN', `A group named “${name}” already exists.`);
       throw error;
     }
   }
@@ -484,7 +484,7 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 /** Checks what the request DTO cannot, with messages the user can act on. */
 export function cleanSettings(input: ConferenceSettingsRequestDto): ConferenceSettings {
   const name = input.name.trim();
-  if (!name) throw invalid('Tên hội nghị không được để trống.');
+  if (!name) throw invalid('The conference name cannot be empty.');
 
   const rawPages = input.maxPages;
   const maxPages =
@@ -492,7 +492,7 @@ export function cleanSettings(input: ConferenceSettingsRequestDto): ConferenceSe
       ? null
       : Math.floor(Number(rawPages));
   if (maxPages !== null && (!Number.isFinite(maxPages) || maxPages < 1 || maxPages > 10_000)) {
-    throw invalid('Số trang tối đa phải là số nguyên dương.');
+    throw invalid('The page limit must be a positive whole number.');
   }
 
   const deadline = input.deadline?.trim() || null;
@@ -502,7 +502,7 @@ export function cleanSettings(input: ConferenceSettingsRequestDto): ConferenceSe
       Number.isNaN(Date.parse(`${deadline}T00:00:00Z`)) ||
       new Date(`${deadline}T00:00:00Z`).toISOString().slice(0, 10) !== deadline)
   ) {
-    throw invalid('Hạn nộp không hợp lệ.');
+    throw invalid('The deadline is invalid.');
   }
 
   return {
@@ -512,7 +512,7 @@ export function cleanSettings(input: ConferenceSettingsRequestDto): ConferenceSe
     deadline,
     maxPages,
     templateId: input.templateId?.trim() || 'article',
-    templateName: input.templateName?.trim() || 'Template riêng',
+    templateName: input.templateName?.trim() || 'Custom template',
     templateContent: input.templateContent ?? '',
   };
 }

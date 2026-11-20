@@ -66,7 +66,7 @@ export class FtisuRepository {
     ) {
       throw new ApiException(
         'FTISU_LINK_EMAIL_MISMATCH',
-        'Hai tài khoản cần dùng cùng email đã được FTISU xác minh.',
+        'Both accounts need the same email, verified by FTISU.',
         409,
       );
     }
@@ -224,7 +224,7 @@ export class FtisuRepository {
       !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(user.email) ||
       user.email.length > 254
     ) {
-      throw new ApiException('FTISU_EMAIL_REQUIRED', 'Tài khoản FTISU cần email đã xác minh.', 403);
+      throw new ApiException('FTISU_EMAIL_REQUIRED', 'The FTISU account needs a verified email.', 403);
     }
     await lockIdentity(manager, issuer, user.sub);
     const accounts = manager.getRepository(AccountOrmEntity);
@@ -290,7 +290,7 @@ async function lockIdentity(
 export function sessionInvalid(): ApiException {
   return new ApiException(
     'FTISU_SESSION_INVALID',
-    'Phiên FTISU đã hết hạn. Vui lòng đăng nhập lại.',
+    'The FTISU session expired. Please sign in again.',
     401,
   );
 }
@@ -312,7 +312,7 @@ export function invalidatesSession(error: unknown): error is ApiException {
 function identityConflict(): ApiException {
   return new ApiException(
     'FTISU_ACCOUNT_LINK_REQUIRED',
-    'Email này đã thuộc tài khoản khác trên LaTeX Studio. Cần quản trị viên xác minh liên kết tài khoản.',
+    'This email belongs to another LaTeX Studio account. An administrator needs to verify the account link.',
     409,
   );
 }

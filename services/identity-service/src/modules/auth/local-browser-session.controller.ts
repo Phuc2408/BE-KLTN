@@ -34,6 +34,6 @@ export class LocalBrowserSessionController {
     } finally {
       this.sessions.clearCookies(res);
     }
-    return { success: true, data: { message: 'Đã đăng xuất.' } };
+    return { success: true, data: { message: 'Signed out.' } };
   }
 }

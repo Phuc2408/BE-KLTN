@@ -25,7 +25,7 @@ import type { TokenVerificationStatus } from '../auth/dto/ftisu-contract.dto';
 export const FTISU_SESSION_COOKIE = 'ftisu_session';
 const TRANSACTION_COOKIE = 'ftisu_oauth';
 /** Answer to register and password-recovery requests that FTISU has accepted. */
-const ACCEPTED: MessageResponseDto = { success: true, message: 'FTISU đã tiếp nhận yêu cầu.' };
+const ACCEPTED: MessageResponseDto = { success: true, message: 'FTISU received the request.' };
 
 @Controller('auth/ftisu')
 export class FtisuController {
@@ -97,7 +97,7 @@ export class FtisuController {
   ): Promise<{ success: true; data: { authorizationUrl: string } }> {
     this.browserRequest(request, response);
     if (account.authProvider !== 'local')
-      throw new ApiException('FTISU_ALREADY_LINKED', 'Tài khoản đã được quản lý bởi FTISU.', 409);
+      throw new ApiException('FTISU_ALREADY_LINKED', 'The account is already managed by FTISU.', 409);
     const claims = await this.tokens.verifyAccessToken(request.headers.authorization!.slice(7));
     const started = await this.ftisu.start(input.next, {
       accountId: account.id,
@@ -153,7 +153,7 @@ export class FtisuController {
         path: '/api',
       });
     }
-    return { success: true, message: 'Đã đăng xuất FTISU.' };
+    return { success: true, message: 'Signed out of FTISU.' };
   }
 
   @Post('login')
@@ -167,7 +167,7 @@ export class FtisuController {
     const raw = await this.ftisu.login(input);
     this.setSession(response, raw);
     const session = await this.ftisu.session(raw);
-    return { success: true, message: 'Đã đăng nhập FTISU.', data: session.user };
+    return { success: true, message: 'Signed in with FTISU.', data: session.user };
   }
 
   @Post('register')
@@ -234,7 +234,7 @@ export class FtisuController {
     ) {
       throw new ApiException(
         'FTISU_INVALID_IDENTITY',
-        'FTISU trả về trạng thái token không hợp lệ.',
+        'FTISU returned an invalid token status.',
         503,
       );
     }
@@ -257,7 +257,7 @@ export class FtisuController {
   ): Promise<MessageResponseDto> {
     this.browserRequest(request, response);
     await this.ftisu.changePassword(this.sessionCookie(request), input);
-    return { success: true, message: 'Đã đổi mật khẩu FTISU.' };
+    return { success: true, message: 'FTISU password changed.' };
   }
 
   private sessionCookie(request: Request): string {

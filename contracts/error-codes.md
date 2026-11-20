@@ -49,7 +49,7 @@ stack traces, filesystem paths, or cloud credentials.
 ## Conference codes
 
 project-service returns these codes for the conference, paper and notification
-routes. Their `message` is Vietnamese and shown to the user as is. Add them to
+routes. Their `message` is English and shown to the user as is. Add them to
 OpenAPI together with the conference operations.
 
 | HTTP | Code | Meaning |

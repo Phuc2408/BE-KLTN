@@ -164,7 +164,7 @@ function defaultMainFile(title: string): string {
   return [
     '\\documentclass{article}',
     // pdfLaTeX's default encoding has no glyphs for letters such as ệ or ữ, so a
-    // Vietnamese title (the FE names new projects "Tài liệu chưa đặt tên") fails to compile.
+    // Vietnamese title such as "Tài liệu chưa đặt tên" fails to compile.
     '\\usepackage[T5]{fontenc}',
     '',
     `\\title{${escaped}}`,

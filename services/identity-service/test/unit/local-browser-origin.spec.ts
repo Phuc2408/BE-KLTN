@@ -39,7 +39,7 @@ describe('local browser-session origin allowlist', () => {
     'http://[',
   ])('rejects untrusted or non-origin values: %s', (origin) => {
     expect(() => service([publicOrigin]).assertOrigin(origin)).toThrow(
-      'Yêu cầu phải được gửi từ website AIO.',
+      'The request must come from the AIO website.',
     );
   });
 
