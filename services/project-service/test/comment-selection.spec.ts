@@ -28,6 +28,6 @@ describe('PDF comment selections', () => {
     JSON.stringify({ ...selection, rects: [{ ...rect, x: '0.2' }] }),
     JSON.stringify({ ...selection, rects: [{ ...rect, x: null }] }),
   ])('rejects invalid or out-of-version anchors: %s', (value) => {
-    expect(() => parseCommentSelection(value, 1, 2)).toThrow('Đoạn PDF được chọn không hợp lệ.');
+    expect(() => parseCommentSelection(value, 1, 2)).toThrow('The selected PDF passage is invalid.');
   });
 });

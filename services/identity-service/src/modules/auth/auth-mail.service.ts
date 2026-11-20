@@ -37,8 +37,8 @@ export class AuthMailService {
       await transport.sendMail({
         from: this.config.get<string>('mail.from') ?? 'AIO <noreply@localhost>',
         to: email,
-        subject: 'Đặt lại mật khẩu AIO',
-        text: `Bạn đã yêu cầu đặt lại mật khẩu AIO. Mở liên kết dùng một lần:\n\n${resetUrl}\n\nNếu bạn không yêu cầu, hãy bỏ qua email này.`,
+        subject: 'Reset your AIO password',
+        text: `You asked to reset your AIO password. Open this one-time link:\n\n${resetUrl}\n\nIf you did not ask for this, ignore this email.`,
       });
     } finally {
       transport.close();

@@ -50,8 +50,8 @@ def latex_to_prose(source):
     except (latexwalker.LatexWalkerParseError, RecursionError, ValueError):
         raise ApiError(400, "VALIDATION_FAILED", "LaTeX could not be parsed; scan a complete fragment or upload clean TXT/PDF") from None
     warnings = [
-        "Văn bản được trích từ file LaTeX hiện tại; đã bỏ công thức, trích dẫn, bảng/hình và mã lệnh. "
-        "Hãy kiểm tra văn bản được tô bên dưới vì macro tùy chỉnh có thể trích chưa đúng. "
-        "Các file input/include không được đọc; đây không phải phân tích toàn bộ project.",
+        "The text was extracted from the current LaTeX file without math, citations, tables, figures and commands. "
+        "Check the highlighted text below, since custom macros may not be extracted correctly. "
+        "Input/include files are not read; this is not an analysis of the whole project.",
     ]
     return text, warnings

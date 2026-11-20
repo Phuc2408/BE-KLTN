@@ -257,7 +257,7 @@ describe('FTISU-compatible local authentication HTTP contract', () => {
       .expect(400);
     expect(bodyOf(response).error.code).toBe('VALIDATION_ERROR');
     expect(bodyOf(response).error.fields?.confirm_password).toEqual([
-      'Mật khẩu xác nhận không khớp.',
+      'The passwords do not match.',
     ]);
     expect(auth.register).not.toHaveBeenCalled();
     await request(app.getHttpServer() as Server)

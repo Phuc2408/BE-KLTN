@@ -459,7 +459,7 @@ try {
         });
         await page.goto(`${frontendOrigin}/auth/login?next=${encodeURIComponent(`/editor/${projectId}`)}`, { waitUntil: 'domcontentloaded' });
         console.log('BROWSER sign-in page loaded');
-        const button = page.getByRole('button', { name: 'Tiếp tục với tài khoản FTISU', exact: true });
+        const button = page.getByRole('button', { name: 'Continue with FTISU', exact: true });
         await button.waitFor();
         await button.click({ timeout: 30_000 });
         await page.waitForURL(`**/editor/${projectId}`, { timeout: 30_000, waitUntil: 'domcontentloaded' });
@@ -473,7 +473,7 @@ try {
         await page.getByRole('button', { name: 'Research Assistant', exact: true }).click();
         await page.getByRole('button', { name: 'AI', exact: true }).click();
         const inference = page.waitForResponse(response => response.url().endsWith('/api/ai/detect-file') && response.request().method() === 'POST', { timeout: 150_000 });
-        await page.getByRole('button', { name: 'Quét toàn bộ tài liệu', exact: true }).click();
+        await page.getByRole('button', { name: 'Scan the whole document', exact: true }).click();
         const analyzed = await inference;
         const detection = await analyzed.json();
         check('FTISU browser session reaches the real GPU detector', analyzed.status() === 200 && detection.data?.device === 'cuda' && detection.data.n_units >= 5);
@@ -481,30 +481,30 @@ try {
         await mkdir(output, { recursive: true });
         await page.screenshot({ path: `${output}/browser-editor-ai.png` });
         await page.goto(`${frontendOrigin}/profile`, { waitUntil: 'domcontentloaded' });
-        await page.getByRole('heading', { name: 'Tài khoản FTISU', exact: true }).waitFor({ timeout: 30_000 });
-        await page.getByRole('button', { name: 'Kiểm tra phiên FTISU', exact: true }).click();
-        await page.getByText('Phiên FTISU đang hoạt động.', { exact: true }).waitFor();
-        const lmsLink = page.getByRole('link', { name: 'Mở FTISU LMS', exact: true });
+        await page.getByRole('heading', { name: 'FTISU account', exact: true }).waitFor({ timeout: 30_000 });
+        await page.getByRole('button', { name: 'Check the FTISU session', exact: true }).click();
+        await page.getByText('The FTISU session is active.', { exact: true }).waitFor();
+        const lmsLink = page.getByRole('link', { name: 'Open FTISU LMS', exact: true });
         await lmsLink.waitFor();
         check('profile LMS link uses the configured test-provider URL', await lmsLink.getAttribute('href') === `${issuer}/dashboard`);
         await page.screenshot({ path: `${output}/browser-profile.png` });
         check('profile UI verifies the FTISU session', true);
         await page.goto(`${frontendOrigin}/dashboard`, { waitUntil: 'domcontentloaded' });
         await page.getByRole('button', { name: /FTISU Integration User/ }).click();
-        await page.getByRole('menuitem', { name: 'Đăng xuất', exact: true }).click();
+        await page.getByRole('menuitem', { name: 'Sign out', exact: true }).click();
         await page.waitForURL(url => url.pathname === '/auth/login', { timeout: 30_000, waitUntil: 'domcontentloaded' });
         const loggedOut = await context.storageState();
         check('browser logout clears cookie and FTISU session hint',
           !loggedOut.cookies.some(cookie => cookie.name === 'ftisu_session') &&
           !loggedOut.origins.flatMap(origin => origin.localStorage).some(entry => entry.name === 'auth_provider'));
         await page.goto(`${frontendOrigin}/auth/login?next=${encodeURIComponent(`/editor/${projectId}`)}`, { waitUntil: 'domcontentloaded' });
-        const direct = page.getByRole('link', { name: 'Đăng nhập / đăng ký FTISU trực tiếp', exact: true });
+        const direct = page.getByRole('link', { name: 'Sign in or sign up with FTISU directly', exact: true });
         await direct.waitFor();
         check('direct-login link preserves the requested editor destination', new URL(await direct.getAttribute('href'), frontendOrigin).searchParams.get('next') === `/editor/${projectId}`);
         await direct.click();
         await page.getByLabel(/^Email FTISU/).fill(user.email);
-        await page.getByLabel(/^Mật khẩu/).fill('test');
-        await page.getByRole('button', { name: 'Đăng nhập FTISU', exact: true }).click();
+        await page.getByLabel(/^Password/).fill('test');
+        await page.getByRole('button', { name: 'Sign in with FTISU', exact: true }).click();
         await page.waitForURL(`**/editor/${projectId}`, { timeout: 30_000, waitUntil: 'domcontentloaded' });
         check('direct FTISU login returns to the editor instead of the dashboard', true);
 
@@ -514,8 +514,8 @@ try {
           unsafePage.setDefaultTimeout(30_000);
           await unsafePage.goto(`${frontendOrigin}/auth/ftisu/direct?next=${encodeURIComponent('//evil.example')}`, { waitUntil: 'domcontentloaded' });
           await unsafePage.getByLabel(/^Email FTISU/).fill(user.email);
-          await unsafePage.getByLabel(/^Mật khẩu/).fill('test');
-          await unsafePage.getByRole('button', { name: 'Đăng nhập FTISU', exact: true }).click();
+          await unsafePage.getByLabel(/^Password/).fill('test');
+          await unsafePage.getByRole('button', { name: 'Sign in with FTISU', exact: true }).click();
           await unsafePage.waitForURL(`${frontendOrigin}/dashboard`, { timeout: 30_000, waitUntil: 'domcontentloaded' });
           check('direct FTISU login rejects an external next destination', true);
           await unsafeContext.request.post(`${frontendOrigin}/api/auth/ftisu/logout`, { headers: { origin: frontendOrigin } });

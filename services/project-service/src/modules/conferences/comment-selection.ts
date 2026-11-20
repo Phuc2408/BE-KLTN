@@ -11,7 +11,7 @@ export function parseCommentSelection(
   const invalid = (): never => {
     throw new ApiException(
       'VALIDATION_ERROR',
-      'Đoạn PDF được chọn không hợp lệ. Hãy chọn lại đoạn cần nhận xét.',
+      'The selected PDF passage is invalid. Select the passage to comment on again.',
       400,
     );
   };

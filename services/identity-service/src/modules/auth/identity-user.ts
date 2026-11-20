@@ -19,7 +19,7 @@ export function parseIdentityUser(record: Record<string, unknown>): IdentityUser
       (!Array.isArray(record.permissions) ||
         record.permissions.some((permission) => typeof permission !== 'string')))
   ) {
-    throw new ApiException('FTISU_INVALID_IDENTITY', 'FTISU trả về User không đúng schema.', 401);
+    throw new ApiException('FTISU_INVALID_IDENTITY', 'FTISU returned a User that does not match the schema.', 401);
   }
   return Object.fromEntries(
     ['id', 'email', 'full_name', 'roles', 'permissions']

@@ -72,7 +72,7 @@ describe('PapersService', () => {
           conferenceId: CONFERENCE_ID,
           groupId: 'c0000000-0000-4000-8000-000000000002',
           projectId: PROJECT_ID,
-          title: 'Bài chưa đặt tên',
+          title: 'Untitled paper',
         },
         { id: STUDENT.id, name: STUDENT.name, email: STUDENT.email },
       );

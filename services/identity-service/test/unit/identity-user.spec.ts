@@ -37,6 +37,6 @@ describe('FTISU User schema boundary', () => {
     { roles: 'Student' },
     { permissions: [1] },
   ])('rejects malformed provider fields %j', (input) => {
-    expect(() => parseIdentityUser(input)).toThrow('FTISU trả về User không đúng schema.');
+    expect(() => parseIdentityUser(input)).toThrow('FTISU returned a User that does not match the schema.');
   });
 });

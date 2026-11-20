@@ -41,7 +41,7 @@ export class AuthService {
     if (!account) {
       throw new ApiException(
         'EMAIL_ALREADY_EXISTS',
-        'Email hoặc mã sinh viên đã có tài khoản.',
+        'An account with this email or student ID already exists.',
         HttpStatus.CONFLICT,
       );
     }
@@ -159,7 +159,7 @@ export class AuthService {
     if (requireDelivery && !this.mail.configured()) {
       throw new ApiException(
         'TEMPORARILY_UNAVAILABLE',
-        'Dịch vụ email khôi phục mật khẩu chưa sẵn sàng.',
+        'The password recovery email service is not ready.',
         503,
       );
     }
@@ -263,7 +263,7 @@ export class AuthService {
 
   private assertLocalEnabled(): void {
     if (this.config.get<string>('auth.provider') === 'ftisu') {
-      throw new ApiException('UNAUTHORIZED_CLIENT', 'Hãy đăng nhập bằng tài khoản FTISU.', 403);
+      throw new ApiException('UNAUTHORIZED_CLIENT', 'Sign in with your FTISU account.', 403);
     }
   }
 

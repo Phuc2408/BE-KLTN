@@ -23,7 +23,7 @@ export class UsersService {
     if (account.authProvider === 'ftisu') {
       throw new ApiException(
         'FTISU_PROFILE_MANAGED',
-        'Thông tin tài khoản này được quản lý tại FTISU LMS.',
+        'This account’s details are managed in FTISU LMS.',
         HttpStatus.CONFLICT,
       );
     }

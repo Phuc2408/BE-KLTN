@@ -91,7 +91,7 @@ export class LocalBrowserSessionService {
     if (!origin || canonicalOrigin !== origin || !allowed.includes(origin)) {
       throw new ApiException(
         'CORS_ORIGIN_NOT_ALLOWED',
-        'Yêu cầu phải được gửi từ website AIO.',
+        'The request must come from the AIO website.',
         403,
       );
     }
@@ -107,7 +107,7 @@ export class LocalBrowserSessionService {
 function invalidSession(): ApiException {
   return new ApiException(
     'AUTH_ACCESS_TOKEN_INVALID',
-    'Phiên đã hết hạn hoặc bị thu hồi. Hãy đăng nhập lại.',
+    'The session expired or was revoked. Please sign in again.',
     401,
   );
 }

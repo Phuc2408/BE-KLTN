@@ -17,7 +17,7 @@ import { normalizeEmail } from './emails';
 import { PapersRepository } from './papers.repository';
 
 // Messages are shown to the user as they are, so they are in Vietnamese like the UI.
-export const forbidden = (message = 'Bạn không có quyền thực hiện thao tác này.'): ApiException =>
+export const forbidden = (message = 'You do not have permission to do this.'): ApiException =>
   new ApiException('CONFERENCE_FORBIDDEN', message, HttpStatus.FORBIDDEN);
 export const notFound = (code: string, message: string): ApiException =>
   new ApiException(code, message, HttpStatus.NOT_FOUND);
@@ -130,9 +130,9 @@ export class ConferenceAccess {
     const conference = isUuid(conferenceId)
       ? await this.conferences.findConference(conferenceId)
       : null;
-    if (!conference) throw notFound('CONFERENCE_NOT_FOUND', 'Không tìm thấy hội nghị.');
+    if (!conference) throw notFound('CONFERENCE_NOT_FOUND', 'Conference not found.');
     const role = await this.roleIn(conference, user);
-    if (!role) throw forbidden('Bạn không thuộc hội nghị này.');
+    if (!role) throw forbidden('You are not in this conference.');
     return { conference, role };
   }
 
@@ -164,10 +164,10 @@ export class ConferenceAccess {
     const { conference, role } = await this.requireConference(conferenceId, user);
     const group = isUuid(groupId) ? await this.conferences.findGroup(groupId) : null;
     if (!group || group.conferenceId !== conference.id) {
-      throw notFound('GROUP_NOT_FOUND', 'Không tìm thấy nhóm.');
+      throw notFound('GROUP_NOT_FOUND', 'Group not found.');
     }
     if (role === 'student' && !group.memberEmails.includes(normalizeEmail(user.email))) {
-      throw forbidden('Bạn không thuộc nhóm này.');
+      throw forbidden('You are not in this group.');
     }
     return { conference, group, role };
   }
@@ -177,9 +177,9 @@ export class ConferenceAccess {
     user: AuthenticatedUser,
   ): Promise<{ conference: ConferenceRow; paper: PaperRow; role: ConferenceRole }> {
     const paper = isUuid(paperId) ? await this.papers.findPaper(paperId) : null;
-    if (!paper) throw notFound('PAPER_NOT_FOUND', 'Không tìm thấy bài.');
+    if (!paper) throw notFound('PAPER_NOT_FOUND', 'Paper not found.');
     const { conference, role } = await this.requireConference(paper.conferenceId, user);
-    if (!canSeePaper(paper, role, user)) throw forbidden('Bài này thuộc nhóm khác.');
+    if (!canSeePaper(paper, role, user)) throw forbidden('This paper belongs to another group.');
     return { conference, paper, role };
   }
 
@@ -192,7 +192,7 @@ export class ConferenceAccess {
         ? await this.conferences.findConferenceByInvite(code)
         : null;
     if (!conference) {
-      throw notFound('INVITE_NOT_FOUND', 'Link mời không hợp lệ hoặc đã bị đổi.');
+      throw notFound('INVITE_NOT_FOUND', 'The invite link is invalid or was replaced.');
     }
     return { conference, group };
   }
