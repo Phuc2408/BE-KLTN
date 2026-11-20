@@ -7,6 +7,7 @@ export class FtisuVerifyResponseDto {
   data!: {
     active: boolean;
     /** FTISU's status value, passed through unchanged. */
-    status: unknown;
+    status?: TokenVerificationStatus;
   };
 }
+import type { TokenVerificationStatus } from '../../auth/dto/ftisu-contract.dto';

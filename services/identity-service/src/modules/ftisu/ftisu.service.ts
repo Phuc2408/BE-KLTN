@@ -34,6 +34,7 @@ interface LoginTransaction {
   verifier: string;
   next: string;
   created: number;
+  link?: { accountId: string; sessionId: string };
 }
 interface StoredTokens {
   access: string;
@@ -67,7 +68,10 @@ export class FtisuService {
     };
   }
 
-  async start(next: unknown): Promise<{ url: string; transaction: string }> {
+  async start(
+    next: unknown,
+    link?: { accountId: string; sessionId: string },
+  ): Promise<{ url: string; transaction: string }> {
     this.provider.assertEnabled();
     const transaction: LoginTransaction = {
       state: opaqueToken(),
@@ -75,6 +79,7 @@ export class FtisuService {
       verifier: opaqueToken(),
       next: safeNext(next, this.provider.options.frontendUrl),
       created: Date.now(),
+      ...(link ? { link } : {}),
     };
     const url = await this.provider.authorizationUrl(
       transaction.state,
@@ -105,32 +110,35 @@ export class FtisuService {
     } catch {
       throw new ApiException(
         'FTISU_STATE_INVALID',
-        'Phiên đăng nhập không hợp lệ hoặc đã hết hạn. Hãy thử lại.',
+        'The sign-in session is invalid or expired. Please try again.',
         400,
       );
     }
     if (query.error !== undefined) {
       if (query.iss !== undefined && query.iss !== this.provider.options.issuer)
-        throw new ApiException('FTISU_ISSUER_INVALID', 'Nguồn đăng nhập không hợp lệ.', 400);
+        throw new ApiException('FTISU_ISSUER_INVALID', 'The sign-in source is invalid.', 400);
       throw new ApiException(
         'FTISU_ACCESS_DENIED',
-        'Bạn đã hủy hoặc từ chối đăng nhập FTISU.',
+        'You cancelled or declined the FTISU sign-in.',
         400,
       );
     }
     if (query.iss !== this.provider.options.issuer)
-      throw new ApiException('FTISU_ISSUER_INVALID', 'Nguồn đăng nhập không hợp lệ.', 400);
+      throw new ApiException('FTISU_ISSUER_INVALID', 'The sign-in source is invalid.', 400);
     if (typeof query.code !== 'string' || !query.code || query.code.length > 4096)
       throw sessionInvalid();
     const tokens = await this.provider.exchange(query.code, transaction.verifier);
     if (!tokens.id_token)
-      throw new ApiException('FTISU_ID_TOKEN_INVALID', 'FTISU không trả về ID token.', 401);
+      throw new ApiException('FTISU_ID_TOKEN_INVALID', 'FTISU returned no ID token.', 401);
     const sub = await this.provider.verifyIdToken(
       tokens.id_token,
       transaction.nonce,
       tokens.access_token,
     );
-    return { session: await this.createSession(tokens, sub), next: transaction.next };
+    return {
+      session: await this.createSession(tokens, sub, transaction.link),
+      next: transaction.next,
+    };
   }
 
   async login(input: FtisuLoginRequestDto): Promise<string> {
@@ -263,7 +271,7 @@ export class FtisuService {
     }
     throw new ApiException(
       'DEPENDENCY_UNAVAILABLE',
-      'Phiên FTISU đang được cập nhật. Vui lòng thử lại.',
+      'The FTISU session is being updated. Please try again.',
       503,
     );
   }
@@ -288,7 +296,7 @@ export class FtisuService {
     if (origin !== new URL(this.provider.options.frontendUrl).origin) {
       throw new ApiException(
         'FTISU_ORIGIN_INVALID',
-        'Yêu cầu phải được gửi từ website LaTeX Studio.',
+        'The request must come from the LaTeX Studio website.',
         403,
       );
     }
@@ -335,7 +343,11 @@ export class FtisuService {
     });
   }
 
-  private async createSession(tokens: ProviderTokens, sub: string): Promise<string> {
+  private async createSession(
+    tokens: ProviderTokens,
+    sub: string,
+    link?: { accountId: string; sessionId: string },
+  ): Promise<string> {
     try {
       const user = await this.provider.userinfo(tokens.access_token);
       if (user.sub !== sub) throw sessionInvalid();
@@ -345,6 +357,7 @@ export class FtisuService {
         user,
         issuer: this.provider.options.issuer,
         encryptedTokens: seal(this.storedTokens(tokens, sub), this.provider.options.encryptionKey),
+        ...(link ? { link } : {}),
       });
       return session;
     } catch (error) {
@@ -367,5 +380,5 @@ export class FtisuService {
 
 /** Field formats are checked by the request DTOs; this covers the cross-field rule. */
 function invalidInput(): ApiException {
-  return new ApiException('VALIDATION_FAILED', 'Thông tin yêu cầu FTISU chưa hợp lệ.', 400);
+  return new ApiException('VALIDATION_FAILED', 'The FTISU request details are invalid.', 400);
 }

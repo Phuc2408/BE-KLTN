@@ -103,7 +103,18 @@ services:
       JWT_ISSUER: ${JWT_ISSUER:?JWT_ISSUER is required}
       JWT_AUDIENCE: ${JWT_AUDIENCE:?JWT_AUDIENCE is required}
       FRONTEND_URL: ${FRONTEND_URL:?FRONTEND_URL is required}
-      RETURN_PASSWORD_RESET_URL: "true"
+      RETURN_PASSWORD_RESET_URL: "false"
+      AUTH_PROVIDER: ${AUTH_PROVIDER:-local}
+      LOCAL_AUTH_CLIENT_ID: ${LOCAL_AUTH_CLIENT_ID:-aio-local}
+      LOCAL_AUTH_ISSUER: ${LOCAL_AUTH_ISSUER:-http://localhost:5173}
+      LOCAL_AUTH_UIT_EMAIL_DOMAIN: ${LOCAL_AUTH_UIT_EMAIL_DOMAIN:-}
+      LOCAL_AUTH_SIGNING_KEY_FILE: /run/secrets/local-auth-ec.pem
+      SMTP_HOST: ${SMTP_HOST:-mailpit}
+      SMTP_PORT: ${SMTP_PORT:-1025}
+      SMTP_SECURE: ${SMTP_SECURE:-false}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-AIO <noreply@localhost>}
       CORS_ORIGINS: ${CORS_ORIGINS:?CORS_ORIGINS is required}
       # Requests arrive through api-gateway, so the client address is one hop back.
       TRUST_PROXY_HOPS: 1
@@ -117,6 +128,13 @@ services:
       FTISU_DIRECT_AUTH_ENABLED: ${FTISU_DIRECT_AUTH_ENABLED:-false}
     # No published port: only services on the backend network, such as
     # api-gateway, can reach it at http://identity-service:3001.
+    volumes:
+      - type: bind
+        source: ./secrets/local-auth-ec.pem
+        target: /run/secrets/local-auth-ec.pem
+        read_only: true
+        bind:
+          create_host_path: false
     depends_on:
       postgres:
         condition: service_healthy

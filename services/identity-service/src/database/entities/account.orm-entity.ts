@@ -14,6 +14,15 @@ export class AccountOrmEntity {
   @PrimaryGeneratedColumn('uuid')
   id!: string;
 
+  @Column({ name: 'student_code', type: 'varchar', length: 120, nullable: true })
+  studentCode!: string | null;
+
+  @Column({ name: 'identity_roles', type: 'jsonb', default: () => '\'["Student"]\'::jsonb' })
+  identityRoles!: Array<'Admin' | 'Staff' | 'Lecturer' | 'Student'>;
+
+  @Column({ name: 'identity_full_name', type: 'text', nullable: true })
+  identityFullName!: string | null;
+
   @Column({ length: 254, unique: true })
   email!: string;
 

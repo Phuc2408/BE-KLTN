@@ -39,6 +39,42 @@ export class GlobalExceptionFilter implements ExceptionFilter {
       console.error(exception);
     }
 
+    if (/^\/api\/v1\/auth(?:\/|$)/.test(request.path)) {
+      response.setHeader('Cache-Control', 'no-store');
+      response.setHeader('Pragma', 'no-cache');
+      const mappings: Record<string, [string, number]> = {
+        AUTH_INVALID_CREDENTIALS: ['INVALID_CREDENTIALS', 401],
+        AUTH_REFRESH_TOKEN_REUSED: ['INVALID_GRANT', 400],
+        AUTH_REFRESH_TOKEN_INVALID: ['INVALID_GRANT', 400],
+        AUTH_ACCESS_TOKEN_INVALID: ['INVALID_TOKEN', 401],
+        ACCOUNT_BANNED: ['ACCOUNT_INACTIVE', 403],
+        EMAIL_ALREADY_EXISTS: ['CONFLICT', 409],
+        PASSWORD_RESET_EXPIRED: ['VALIDATION_ERROR', 400],
+        VALIDATION_FAILED: ['VALIDATION_ERROR', 400],
+        INTERNAL_ERROR: ['TEMPORARILY_UNAVAILABLE', 503],
+      };
+      const [errorCode, errorStatus] = mappings[code] ?? [code, status];
+      const fields =
+        typeof details === 'object' && details !== null && !Array.isArray(details)
+          ? Object.fromEntries(
+              Object.entries(details).filter(
+                ([, value]) =>
+                  Array.isArray(value) && value.every((item) => typeof item === 'string'),
+              ),
+            )
+          : undefined;
+      response
+        .status(errorStatus)
+        .json({
+          success: false,
+          error: {
+            code: errorCode,
+            message,
+            ...(fields && Object.keys(fields).length ? { fields } : {}),
+          },
+        });
+      return;
+    }
     response.status(status).json({
       success: false,
       code,

@@ -1,9 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import YAML from 'yaml';
+import { isDeepStrictEqual } from 'node:util';
 
 const files = ['openapi.yaml', 'asyncapi.yaml'];
 const requiredFrontendOperations = [
+  'createRevisionJob', 'sendRevisionFeedback', 'regenerateRevision', 'getRevisionJob', 'cancelRevisionJob', 'streamRevisionJob',
+  'contractLogin', 'contractRefresh', 'contractLogout', 'contractMe', 'contractVerify', 'contractRegister', 'contractForgotPassword', 'contractResetPassword', 'contractChangePassword', 'getAuthConfiguration', 'getLocalBrowserSession', 'refreshLocalBrowserSession', 'logoutLocalBrowserSession', 'startFtisuAccountLink', 'getLocalAuthJwks', 'listConferences', 'createConference', 'getConference', 'updateConference', 'deleteConference', 'regenerateConferenceInvite', 'setConferenceMembers', 'setConferenceReviewers', 'getConferenceInvite', 'joinConferenceInvite', 'createConferenceGroup', 'renameConferenceGroup', 'deleteConferenceGroup', 'regenerateGroupInvite', 'addGroupMembers', 'removeGroupMember', 'remindConferenceGroup', 'createConferencePaper', 'listPaperLinks', 'getPaperByProject', 'getPaper', 'renamePaper', 'removePaper', 'submitPaperVersion', 'downloadPaperVersion', 'addPaperComment', 'setPaperCommentResolved', 'deletePaperComment', 'downloadPaperCommentImage', 'reviewPaperVersion', 'confirmExternalSubmission', 'completePaperLegacy', 'listReviewNotifications', 'markReviewNotificationsRead',
   'getFtisuConfiguration', 'startFtisuLogin', 'completeFtisuLogin', 'getFtisuSession',
   'refreshFtisuSession', 'logoutFtisuSession', 'loginFtisuDirect', 'registerFtisuStudent',
   'forgotFtisuPassword', 'resetFtisuPassword', 'changeFtisuPassword', 'getFtisuAccount', 'verifyFtisuSession',
@@ -61,6 +64,19 @@ function validateOpenApi(document) {
   if (missing.length) errors.push(`missing frontend operations: ${missing.join(', ')}`);
   if (operationIds.length !== requiredFrontendOperations.length) {
     errors.push(`expected ${requiredFrontendOperations.length} HTTP operations, found ${operationIds.length}`);
+  }
+  const official = JSON.parse(readFileSync(resolve('reference/ftisu-auth.openapi.json'), 'utf8'));
+  const namespaced = value => value === undefined ? undefined : JSON.parse(JSON.stringify(value).replaceAll('#/components/schemas/', '#/components/schemas/FtisuContract'));
+  for (const [path, item] of Object.entries(official.paths).filter(([path]) => path.startsWith('/api/v1/auth/'))) {
+    const method = Object.keys(item)[0];
+    if (!isDeepStrictEqual(document.paths[path.slice(4)]?.[method]?.requestBody, namespaced(item[method].requestBody))) {
+      errors.push(`FTISU request schema drift: ${method} ${path}`);
+    }
+  }
+  for (const name of ['TokenSet','User','Message','ErrorEnvelope']) {
+    if (!isDeepStrictEqual(document.components.schemas[`FtisuContract${name}`], namespaced(official.components.schemas[name]))) {
+      errors.push(`FTISU component schema drift: ${name}`);
+    }
   }
   return errors;
 }

@@ -115,6 +115,15 @@ export class ConferencesController {
     return this.conferences.setMembers(conferenceId, input.emails, user);
   }
 
+  @Put(':conferenceId/reviewers')
+  setReviewers(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('conferenceId') conferenceId: string,
+    @Body() input: EmailsRequestDto,
+  ): Promise<ConferenceDto> {
+    return this.conferences.setReviewers(conferenceId, input.emails, user);
+  }
+
   @Post(':conferenceId/papers')
   createPaper(
     @CurrentUser() user: AuthenticatedUser,

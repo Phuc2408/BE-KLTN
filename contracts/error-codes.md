@@ -1,7 +1,8 @@
 # Error code contract
 
-Every non-2xx JSON response follows `ErrorResponse` in `openapi.yaml`. The FE
-should branch on `code`, not localized `message` text.
+Application APIs use `ErrorResponse`. Canonical `/v1/auth/*` uses FTISU
+`{success:false,error:{code,message,fields?}}`; the FE normalizes both. Branch
+on the stable code, not localized message text.
 
 | HTTP | Code | Meaning |
 |---:|---|---|
@@ -48,7 +49,7 @@ stack traces, filesystem paths, or cloud credentials.
 ## Conference codes
 
 project-service returns these codes for the conference, paper and notification
-routes. Their `message` is Vietnamese and shown to the user as is. Add them to
+routes. Their `message` is English and shown to the user as is. Add them to
 OpenAPI together with the conference operations.
 
 | HTTP | Code | Meaning |
@@ -86,3 +87,20 @@ mock mode is also a local error, not a gateway `UPLOAD_TOO_LARGE` response.
 The current FE HTTP wrapper rejects the server's error body and its screens
 mostly display `message`; comprehensive branching on backend `code` is still
 integration work. Keep existing stable codes when replacing mock transports.
+
+## Canonical authentication and versioned review
+
+| HTTP | Code | Meaning |
+|---:|---|---|
+| 400 | `INVALID_GRANT` | Refresh invalid/expired/reused; reuse revokes the family. |
+| 400 | `VALIDATION_ERROR` | Canonical auth field/password/reset validation. |
+| 401 | `INVALID_CREDENTIALS`, `INVALID_CLIENT`, `INVALID_TOKEN` | Canonical local credentials/client/token rejected. |
+| 403 | `UNAUTHORIZED_CLIENT`, `LOCAL_AUTH_DISABLED` | Client capability or primary-provider policy. |
+| 403 | `ACCOUNT_INACTIVE` | Canonical auth account ban/inactivity. |
+| 409 | `CONFLICT` | Canonical registration email/student code already exists. |
+| 409 | `FTISU_ACCOUNT_LINK_REQUIRED` | No email-only merge; sign into local account and explicitly link, or resolve an existing identity conflict. |
+| 409 | `FTISU_LINK_EMAIL_MISMATCH` | Linking requires matching verified email and proof of both accounts. |
+| 409 | `PAPER_VERSION_STALE` | A newer PDF exists or explicit PDF is not currently approved for submission. Reload and review the current PDF. |
+| 503 | `TEMPORARILY_UNAVAILABLE` | Canonical auth dependency/configuration unavailable. |
+
+`PAPER_VERSION_STALE` never means retry approval automatically on the new PDF.

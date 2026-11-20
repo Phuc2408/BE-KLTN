@@ -23,6 +23,7 @@ describe('TokenService', () => {
   it('issues and verifies an access token', async () => {
     const account: AccountOrmEntity = {
       id: '68bd8cb5-ab3e-4a47-88ac-4879f16af23f',
+      studentCode: null, identityFullName: null, identityRoles: ['Student'],
       email: 'user@example.com',
       passwordHash: 'not-returned',
       authProvider: 'local', ftisuIssuer: null, ftisuSubject: null, ftisuRoles: [],
@@ -49,8 +50,8 @@ describe('TokenService', () => {
       sid: 'session-id',
       typ: 'access',
     });
-    // A local account has no academic role to carry.
-    expect(payload).not.toHaveProperty('academicRole');
+    // Local and FTISU use the same explicit academic roles.
+    expect(payload.academicRole).toBe('student');
   });
 
   it.each([

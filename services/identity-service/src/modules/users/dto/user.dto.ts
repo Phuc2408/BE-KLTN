@@ -1,4 +1,5 @@
 import type { AccountRole } from '../../../database/entities/account.orm-entity';
+import type { IdentityRole } from '../../auth/dto/ftisu-contract.dto';
 
 /**
  * `User` in contracts/openapi.yaml. The snake-case names are the shape the
@@ -10,6 +11,8 @@ export class UserDto {
   last_name!: string;
   email!: string;
   role!: AccountRole;
+  full_name!: string;
+  roles!: IdentityRole[];
   authProvider?: 'local' | 'ftisu';
   academicRole?: 'student' | 'advisor';
   ftisuRoles?: string[];

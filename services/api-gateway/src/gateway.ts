@@ -30,6 +30,10 @@ import { createRevisionHandler } from './revisions';
 
 /** Các route đăng nhập/đăng ký: không cần token, nhưng bị giới hạn chặt để chống dò mật khẩu. */
 const AUTH_ROUTES = [
+  '/api/v1/auth/login',
+  '/api/v1/auth/register',
+  '/api/v1/auth/forgot-password',
+  '/api/v1/auth/reset-password',
   '/api/auth/register',
   '/api/auth/login',
   '/api/auth/forgot-password',
@@ -69,6 +73,7 @@ export function configureGateway(app: NestExpressApplication): void {
 
   // Bước 3 đến 5
   app.use(async (req: Request, res: Response, next: NextFunction) => {
+    res.locals.authContract = req.path.startsWith('/api/v1/auth/');
     // Không phải API (ví dụ /health) thì để Nest tự xử lý
     if (!req.path.startsWith('/api/')) {
       return next();
@@ -82,26 +87,101 @@ export function configureGateway(app: NestExpressApplication): void {
 
     // Bước 4: kiểm tra đăng nhập (route public thì bỏ qua)
     if (!isPublicRoute(req.method, req.path)) {
+      let cookieResolved = false;
       // Provider tokens never enter the browser. Identity resolves the opaque
       // cookie and issues a request-scoped internal bearer for existing services.
-      if (!req.headers.authorization && readFtisuCookie(req.headers.cookie)) {
-        if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) &&
-            !readEnv('CORS_ORIGINS').split(',').map(origin => origin.trim()).includes(req.header('origin') ?? '')) {
-          return sendError(res, 403, 'FTISU_ORIGIN_INVALID', 'Request origin is not allowed');
+      const ftisuCookie = readFtisuCookie(req.headers.cookie);
+      const localCookie = readLocalCookie(req.headers.cookie);
+      if (!req.headers.authorization && (ftisuCookie || localCookie)) {
+        if (
+          !['GET', 'HEAD', 'OPTIONS'].includes(req.method) &&
+          !readEnv('CORS_ORIGINS')
+            .split(',')
+            .map((origin) => origin.trim())
+            .includes(req.header('origin') ?? '')
+        ) {
+          return sendError(
+            res,
+            403,
+            ftisuCookie ? 'FTISU_ORIGIN_INVALID' : 'CORS_ORIGIN_NOT_ALLOWED',
+            'Request origin is not allowed',
+          );
         }
         try {
-          const response = await fetch(`${readEnv('IDENTITY_SERVICE_URL')}/internal/auth/ftisu/resolve`, {
-            method: 'POST', headers: { 'content-type': 'application/json',
-              'x-internal-api-token': process.env.INTERNAL_API_TOKEN ?? '' },
-            body: JSON.stringify({ sessionToken: readFtisuCookie(req.headers.cookie) }),
-            signal: AbortSignal.timeout(35_000), redirect: 'error',
+          const response = await fetch(
+            `${readEnv('IDENTITY_SERVICE_URL')}/internal/auth/${ftisuCookie ? 'ftisu' : 'local'}/resolve`,
+            {
+              method: 'POST',
+              headers: {
+                'content-type': 'application/json',
+                'x-internal-api-token':
+                  process.env.INTERNAL_API_TOKEN || readEnv('JWT_ACCESS_SECRET'),
+              },
+              body: JSON.stringify({ sessionToken: ftisuCookie || localCookie }),
+              signal: AbortSignal.timeout(35_000),
+              redirect: 'error',
+            },
+          );
+          const result = (await response.json()) as {
+            accessToken?: string;
+            code?: string;
+            message?: string;
+          };
+          if (!response.ok)
+            return sendError(
+              res,
+              response.status,
+              result.code ?? 'FTISU_SESSION_INVALID',
+              result.message ?? 'FTISU session is unavailable',
+            );
+          if (!result.accessToken) throw new Error('Invalid identity response');
+          req.headers.authorization = `Bearer ${result.accessToken}`;
+          cookieResolved = true;
+        } catch {
+          return sendError(
+            res,
+            503,
+            'DEPENDENCY_UNAVAILABLE',
+            'FTISU session service is unavailable',
+          );
+        }
+      }
+      // Validate local session revocation and reload authoritative role changes
+      // before forwarding to project/compile/AI services, not just at /me.
+      if (!cookieResolved && req.headers.authorization?.startsWith('Bearer ')) {
+        try {
+          const response = await fetch(`${readEnv('IDENTITY_SERVICE_URL')}/internal/auth/resolve`, {
+            method: 'POST',
+            redirect: 'error',
+            signal: AbortSignal.timeout(10_000),
+            headers: {
+              'content-type': 'application/json',
+              'x-internal-api-token':
+                process.env.INTERNAL_API_TOKEN || readEnv('JWT_ACCESS_SECRET'),
+            },
+            body: JSON.stringify({ accessToken: req.headers.authorization.slice(7) }),
           });
-          const result = await response.json() as { accessToken?: string; code?: string; message?: string };
-          if (!response.ok) return sendError(res, response.status, result.code ?? 'FTISU_SESSION_INVALID', result.message ?? 'FTISU session is unavailable');
+          const result = (await response.json()) as {
+            accessToken?: string;
+            code?: string;
+            message?: string;
+          };
+          if (!response.ok)
+            return sendError(
+              res,
+              response.status,
+              result.code ?? 'AUTH_ACCESS_TOKEN_INVALID',
+              result.message ?? 'Session is unavailable',
+            );
           if (!result.accessToken) throw new Error('Invalid identity response');
           req.headers.authorization = `Bearer ${result.accessToken}`;
         } catch {
-          return sendError(res, 503, 'DEPENDENCY_UNAVAILABLE', 'FTISU session service is unavailable');
+          return sendError(
+            res,
+            503,
+            'DEPENDENCY_UNAVAILABLE',
+            'Identity session service is unavailable',
+          );
         }
       }
       const user = await verifyToken(jwt, req.headers.authorization);
@@ -125,9 +205,11 @@ export function configureGateway(app: NestExpressApplication): void {
     }
     // Only the FTISU identity endpoints need browser cookies. Other services
     // authenticate with the bearer resolved above and must never see this secret.
-    if (!startsWith('/api/auth/ftisu')(req.path)) {
-      const cookies = (req.headers.cookie ?? '').split(';').map(cookie => cookie.trim())
-        .filter(cookie => cookie && !/^ftisu_(session|oauth)\s*=/.test(cookie));
+    if (!startsWith('/api/auth/ftisu')(req.path) && !startsWith('/api/auth/local')(req.path)) {
+      const cookies = (req.headers.cookie ?? '')
+        .split(';')
+        .map((cookie) => cookie.trim())
+        .filter((cookie) => cookie && !/^(ftisu_(session|oauth)|aio_session)\s*=/.test(cookie));
       if (cookies.length) req.headers.cookie = cookies.join('; ');
       else delete req.headers.cookie;
     }
@@ -145,7 +227,10 @@ function createRateLimit(maxPerMinute: number): ReturnType<typeof rateLimit> {
     limit: maxPerMinute,
     standardHeaders: 'draft-7', // gửi kèm header Retry-After khi bị chặn
     legacyHeaders: false,
-    message: { success: false, code: 'RATE_LIMITED', message: 'Too many requests' },
+    handler: (req, res) => {
+      res.locals.authContract = req.path.startsWith('/api/v1/auth/');
+      sendError(res, 429, 'RATE_LIMITED', 'Too many requests');
+    },
   });
 }
 
@@ -167,6 +252,8 @@ function buildServiceRoutes(): ServiceRoute[] {
 
   return [
     { matches: startsWith('/api/auth'), proxy: identity },
+    { matches: startsWith('/api/v1/auth'), proxy: identity },
+    { matches: startsWith('/api/v1/oauth/jwks'), proxy: identity },
     { matches: startsWith('/api/users'), proxy: identity },
     { matches: startsWith('/api/admin'), proxy: identity },
     // Phải đứng trước /api/projects: biên dịch nằm dưới path project nhưng do compile-service xử lý
@@ -198,10 +285,25 @@ function startsWith(prefix: string): (path: string) => boolean {
 
 /** Các route không cần đăng nhập, đúng với `security: []` trong contract. */
 function isPublicRoute(method: string, path: string): boolean {
+  if (
+    (method === 'GET' && path === '/api/auth/local/session') ||
+    (method === 'POST' && ['/api/auth/local/refresh', '/api/auth/local/logout'].includes(path))
+  )
+    return true;
+  if (method === 'GET' && path === '/api/auth/config') return true;
+  if (method === 'GET' && path === '/api/v1/oauth/jwks') return true;
+  if (
+    method === 'POST' &&
+    ['/api/v1/auth/refresh', '/api/v1/auth/logout', '/api/v1/auth/verify'].includes(path)
+  )
+    return true;
   const ftisuGet = ['config', 'start', 'callback', 'session'];
   const ftisuPost = ['login', 'register', 'refresh', 'logout', 'forgot-password', 'reset-password'];
-  if ((method === 'GET' && ftisuGet.some(route => path === `/api/auth/ftisu/${route}`)) ||
-      (method === 'POST' && ftisuPost.some(route => path === `/api/auth/ftisu/${route}`))) return true;
+  if (
+    (method === 'GET' && ftisuGet.some((route) => path === `/api/auth/ftisu/${route}`)) ||
+    (method === 'POST' && ftisuPost.some((route) => path === `/api/auth/ftisu/${route}`))
+  )
+    return true;
   // Refresh cũng public: frontend gửi kèm token đã hết hạn khi xin token mới
   if (method === 'POST' && [...AUTH_ROUTES, '/api/auth/refresh'].includes(path)) {
     return true;
@@ -213,8 +315,20 @@ function isPublicRoute(method: string, path: string): boolean {
 }
 
 function readFtisuCookie(header: string | undefined): string {
-  const matches = (header ?? '').split(';').map(item => item.trim()).filter(item => item.startsWith('ftisu_session='));
+  const matches = (header ?? '')
+    .split(';')
+    .map((item) => item.trim())
+    .filter((item) => item.startsWith('ftisu_session='));
   const value = matches.length === 1 ? matches[0].slice('ftisu_session='.length) : '';
+  return /^[A-Za-z0-9_-]{43}$/.test(value) ? value : '';
+}
+
+function readLocalCookie(header: string | undefined): string {
+  const matches = (header ?? '')
+    .split(';')
+    .map((item) => item.trim())
+    .filter((item) => item.startsWith('aio_session='));
+  const value = matches.length === 1 ? matches[0].slice('aio_session='.length) : '';
   return /^[A-Za-z0-9_-]{43}$/.test(value) ? value : '';
 }
 
@@ -252,7 +366,10 @@ async function verifyToken(
 // Bước 5: chuyển tiếp request sang service
 // ---------------------------------------------------------------------------
 
-function createOptionalProxy(serviceUrl: string | undefined, timeoutMs = 30_000): RequestHandler | null {
+function createOptionalProxy(
+  serviceUrl: string | undefined,
+  timeoutMs = 30_000,
+): RequestHandler | null {
   return serviceUrl ? createProxy(serviceUrl, timeoutMs) : null;
 }
 

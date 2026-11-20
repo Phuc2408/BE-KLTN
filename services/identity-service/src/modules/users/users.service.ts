@@ -5,6 +5,7 @@ import type { UpdateProfileRequestDto } from './dto/update-profile-request.dto';
 import type { UserDto } from './dto/user.dto';
 import type { UserProfileResponseDto } from './dto/user-profile-response.dto';
 import { UsersRepository } from './users.repository';
+import { identityRolesOf } from '../auth/identity-user';
 
 @Injectable()
 export class UsersService {
@@ -22,7 +23,7 @@ export class UsersService {
     if (account.authProvider === 'ftisu') {
       throw new ApiException(
         'FTISU_PROFILE_MANAGED',
-        'Thông tin tài khoản này được quản lý tại FTISU LMS.',
+        'This account’s details are managed in FTISU LMS.',
         HttpStatus.CONFLICT,
       );
     }
@@ -30,18 +31,21 @@ export class UsersService {
       account.id,
       input.firstName.trim(),
       input.lastName.trim(),
+      input.firstName.trim() === account.firstName && input.lastName.trim() === account.lastName
+        ? (account.identityFullName ?? `${account.firstName} ${account.lastName}`.trim())
+        : `${input.firstName.trim()} ${input.lastName.trim()}`.trim(),
     );
     return { success: true, message: 'Profile updated', data: toUserDto(updated) };
   }
 }
 
 /**
- * Lecturers in FTISU advise and every other FTISU account studies. Local
- * accounts have no academic role, so among them only admins run conferences.
+ * Staff/Admin do not become students by omission. Local development identities
+ * use the same explicit role vocabulary as the FTISU provider.
  */
 export function academicRoleOf(account: AccountOrmEntity): 'student' | 'advisor' | undefined {
-  if (account.authProvider !== 'ftisu') return undefined;
-  return account.ftisuRoles.includes('Lecturer') ? 'advisor' : 'student';
+  const roles = identityRolesOf(account);
+  return roles.includes('Lecturer') ? 'advisor' : roles.includes('Student') ? 'student' : undefined;
 }
 
 /** Shared with `FtisuService`, which returns the same profile for FTISU sessions. */
@@ -52,6 +56,10 @@ export function toUserDto(account: AccountOrmEntity): UserDto {
     last_name: account.lastName,
     email: account.email,
     role: account.role,
+    full_name: account.identityFullName ?? `${account.firstName} ${account.lastName}`.trim(),
+    roles: identityRolesOf(account),
+    authProvider: account.authProvider,
+    ...(academicRoleOf(account) ? { academicRole: academicRoleOf(account) } : {}),
     ...(account.authProvider === 'ftisu'
       ? {
           authProvider: 'ftisu' as const,

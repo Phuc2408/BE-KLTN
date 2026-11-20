@@ -30,21 +30,21 @@ class Detector:
         k = len(units)
         warnings = list(extra_warnings)
         if k < MIN_UNITS:
-            return dict(ok=False, error=f"Văn bản quá ngắn: chỉ cắt được {k} đoạn (cần ít nhất {MIN_UNITS}, nên có ≥ {SHORT_UNITS} đoạn, khoảng 1.300 từ trở lên).", n_units=k)
+            return dict(ok=False, error=f"The text is too short: only {k} units could be cut (at least {MIN_UNITS} are needed; {SHORT_UNITS} or more, about 1,300 words, is best).", n_units=k)
         if k > MAX_UNITS:
-            return dict(ok=False, error=f"Văn bản quá dài: {k} đoạn (tối đa {MAX_UNITS}, khoảng 130.000 từ).", n_units=k)
+            return dict(ok=False, error=f"The text is too long: {k} units (at most {MAX_UNITS}, about 130,000 words).", n_units=k)
         if k < SHORT_UNITS:
-            warnings.append(f"Văn bản ngắn ({k} đoạn, khoảng {sum(u['words'] for u in units)} từ). Lớp RIVF được hiệu chuẩn trên bài dài khoảng 100 đoạn; kết quả và khoảng tin cậy ở đây chưa được kiểm chứng.")
+            warnings.append(f"Short text ({k} units, about {sum(u['words'] for u in units)} words). The RIVF layer is calibrated on papers of about 100 units; the result and confidence interval are not validated for this length.")
         lo, r = self.analyze_units(units)
         pi, (a, b) = r["pihat"], r["interval"]
         hmm = r["unit_post"] is not None
         out_units = [dict(idx=i, start=u["start"], end=u["end"], para=u["para"], words=u["words"], score=round(float(r["scores"][i]), 4), p=round(float(r["unit_p"][i]), 4),
                           post=(round(float(r["unit_post"][i]), 4) if hmm else None), flagged=bool(r["unit_flag"][i]), flagged_p=bool(r["unit_flag_p"][i]))
                      for i, u in enumerate(units)]
-        localization = dict(method=("HMM làm mượt theo các đoạn lân cận (R90)" if hmm else "p-value so với hồ chứa bài người"), threshold=(self.layer.hmm["threshold"] if hmm else self.layer.unit_p),
+        localization = dict(method=("HMM smoothed over neighbouring units (R90)" if hmm else "p-value against the human-written reservoir"), threshold=(self.layer.hmm["threshold"] if hmm else self.layer.unit_p),
                             n_flagged_hmm=int(r["unit_flag"].sum()), n_flagged_p=int(r["unit_flag_p"].sum()))
         return dict(
             ok=True, text=text, n_units=k, n_words=int(sum(u["words"] for u in units)), warnings=warnings,
             estimation=dict(pihat=pi, pihat_clipped=float(min(1.0, max(0.0, pi))), interval=[a, b], interval_clipped=[float(min(1.0, max(0.0, a))), float(min(1.0, max(0.0, b)))], level=0.95),
-            decision=dict(flag=r["zk_flag"], statistic=r["zk"], threshold=r["zk_threshold"], p_value=r["zk_p_value"], alpha=r["alpha"], rho_z=r["rho_z"], meaning="chứa AI (kiểm định H0: không có AI)"),
+            decision=dict(flag=r["zk_flag"], statistic=r["zk"], threshold=r["zk_threshold"], p_value=r["zk_p_value"], alpha=r["alpha"], rho_z=r["rho_z"], meaning="contains AI (test of H0: no AI)"),
             units=out_units, n_flagged_units=int(r["unit_flag"].sum()), localization=localization, elapsed_s=round(time.time() - t0, 2), **self.info())

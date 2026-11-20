@@ -1,11 +1,10 @@
 # Frontend workflow additions
 
-Last updated: 2026-11-12
+Last updated: 2026-11-14
 
 Checked against current FE service methods, types, UI and mock stores. Existing
-HTTP schemas remain in `openapi.yaml`. Conference operations below are served by
-project-service but not yet described in OpenAPI. Optional `academicRole` is
-supplied for FTISU-managed profiles and carried in the access token. Paths are
+HTTP schemas remain in `openapi.yaml`. Conference operations are served by project-service and described in OpenAPI.
+Local and FTISU identities share the published FTISU role vocabulary. Paths are
 relative to `/api`; body shapes are after Axios unwraps the HTTP response once.
 
 ## Source files
@@ -31,11 +30,15 @@ interface User {
   email: string;
   role: 'user' | 'admin';
   academicRole?: 'student' | 'advisor';
+  roles?: ('Admin' | 'Staff' | 'Lecturer' | 'Student')[];
+  full_name?: string | null;
+  authProvider?: 'local' | 'ftisu';
 }
 ```
 
-Conference creation requires `role === 'admin'` or `academicRole === 'advisor'`.
-Missing academic roles have student permissions. Name updates still use
+Conference creation and management require `role === 'admin'`. Review requires
+`academicRole === 'advisor'` plus a current conference assignment. Staff is not
+implied to be a Student. Name updates still use
 `PATCH /users/profile` with `firstName`/`lastName` for local accounts; FTISU profiles are managed by LMS. The FE has no self-service
 academic-role assignment. The backend must own that assignment.
 
@@ -81,174 +84,48 @@ is not an atomic backend transaction.
 
 ## Conference review workflow
 
-project-service implements the 32 operations below; the gateway routes
-`/conferences`, `/papers` and `/notifications` to it. They are not yet in
-`openapi.yaml`. FE DTO definitions are in
-`src/features/conferences/types/conference.type.ts`; the backend mirrors them in
-`src/modules/conferences/conference.types.ts`.
+All conference/group/paper/comment/notification operations are in `openapi.yaml`.
+See [domain rules](../docs/architecture/conference-review.md) and the
+[authorization matrix](authorization.md). Paths are relative to `/api`.
 
-### Conference operations
+1. Admin creates a conference with settings, `memberEmails` and `reviewerEmails`.
+   Admin creates groups, assigns students and shares join invitations.
+2. Students attach a new or existing owner/editor project to their group using
+   `POST /conferences/{conferenceId}/papers`. A project belongs to one paper.
+3. Compile and send multipart `pdf,note?,pageCount?` to `/papers/{paperId}/versions`.
+   Source ACL is checked independently. Failed submissions keep the current PDF.
+4. Assigned lecturers review immutable versions. `POST .../review` sends
+   `{versionId,decision:"approved"|"changes_requested",note?}`. FE sends the
+   selected PDF ID and reloads after `PAPER_VERSION_STALE` (409).
+5. Each reviewer has a visible current decision. Approval requires all current
+   reviewers on the latest PDF. `PUT /conferences/{id}/reviewers` recalculates
+   status, preserving votes/history. New PDF means a new independent round.
+6. Lecturers and students post comments/replies using multipart fields
+   `versionId,parentId?,page,x,y,text?,images?`. Reply must refer to the same
+   paper/PDF and inherits its parent's pin. No mandatory resolved process.
+7. A lecturer downloads FINAL, manually submits outside AIO, then clicks
+   **Đã nộp**: `POST .../external-submissions {versionId}`. Download alone never
+   invokes this endpoint. Confirmation is idempotent per approved PDF.
+8. For another conference, the student copies source into another project.
+   Existing clone API is available; review/group/vote/submission history is not
+   copied, and the first conference is not automatically archived.
 
-| Method | Path | Request | Success body |
-|---|---|---|---|
-| GET | `/conferences` | — | `{ conferences: ConferenceSummary[] }` |
-| POST | `/conferences` | `ConferenceSettingsInput` plus `memberEmails: string[]` | `Conference` (201) |
-| GET | `/conferences/{conferenceId}` | — | `{ conference, groups, papers, ungroupedEmails, currentUserRole }` |
-| PATCH | `/conferences/{conferenceId}` | `ConferenceSettingsInput` | `Conference` |
-| DELETE | `/conferences/{conferenceId}` | — | `{}` |
-| PUT | `/conferences/{conferenceId}/members` | `{ emails: string[] }` | `Conference` |
-| POST | `/conferences/{conferenceId}/invite-code` | — | `Conference` with new code |
-| GET | `/conferences/invites/{code}` | — | `ConferenceInvite` |
-| POST | `/conferences/invites/{code}/join` | — | `{ conferenceId }` |
-| POST | `/conferences/{conferenceId}/papers` | `{ projectId, title }` | `Paper` (201) |
+`Paper` includes `reviews`, `externalSubmissions`, versioned comments and event
+history. `completed` means manual external confirmation. Legacy download events
+are labelled `legacy_downloaded`; migrations do not invent a submission fact.
+A new PDF after a confirmed submission keeps the old fact and requires new votes.
 
-`ConferenceSettingsInput`:
+## Authentication workflow
 
-```ts
-{
-  name: string;
-  description: string;
-  website: string;
-  deadline: string | null; // calendar date YYYY-MM-DD, not a timestamp
-  maxPages: number | null;
-  templateId: string;
-  templateName: string;
-  templateContent: string;
-}
-```
+FE reads `/auth/config` and uses the canonical `/v1/auth/*` snake_case contract.
+New local sign-in establishes an opaque HttpOnly cookie; only a provider hint
+is persisted. FTISU uses OAuth Code+PKCE through the BFF. Concurrent refresh is
+serialized; canonical errors preserve `error.code/message/fields`.
 
-`Conference` adds `id`, nullable `inviteCode`, `advisor: ConferencePerson`,
-`memberEmails: string[]` and `createdAt`. `ConferencePerson` is `{ id, name, email }`.
-`ConferenceSummary` adds `paperCount`, `pendingCount`, `approvedCount` and
-`currentUserRole: 'advisor' | 'student'`; the counts cover the papers the caller
-can see.
-
-The creator is the conference advisor while their account may still create
-conferences (see [authorization](authorization.md#conference-academic-role-extension)).
-Everyone else in it is a `student`, known by email so they can be added before
-they have an account. Students receive `inviteCode: null`. Only the advisor
-manages settings, members and codes, or deletes the conference. Regeneration
-invalidates the previous code. `PUT .../members` replaces the list; emails are
-trimmed, lowercased and deduplicated, and a removed student leaves their group.
-Deleting a conference removes its groups, papers, versions, comments and their
-stored files; the LaTeX projects stay.
-
-`ConferenceInvite` is `{ conferenceId, name, advisorName, deadline, alreadyMember, groupName }`.
-A code is the conference's or one of its groups'; `groupName` is set for a group
-code, and joining through it also puts the caller in that group. The join page
-requires sign-in. These codes are independent of project-sharing invitation tokens.
-
-Creating a project from `templateContent` uses normal project creation and
-replaces/creates `main.tex`. It adds no new template endpoint and does not itself
-grant project membership to the conference advisor.
-
-### Group operations
-
-| Method | Path | Request | Success body |
-|---|---|---|---|
-| POST | `/conferences/{conferenceId}/groups` | `{ name }` | `ConferenceGroup` (201) |
-| PATCH | `/conferences/{conferenceId}/groups/{groupId}` | `{ name }` | `ConferenceGroup` |
-| DELETE | `/conferences/{conferenceId}/groups/{groupId}` | — | `{}` |
-| POST | `/conferences/{conferenceId}/groups/{groupId}/invite-code` | — | `ConferenceGroup` with new code |
-| POST | `/conferences/{conferenceId}/groups/{groupId}/members` | `{ emails: string[] }` | `ConferenceGroup` |
-| DELETE | `/conferences/{conferenceId}/groups/{groupId}/members/{email}` | — | `ConferenceGroup` |
-| POST | `/conferences/{conferenceId}/groups/{groupId}/remind` | `{ note? }` | `{ notified: number }` |
-
-`ConferenceGroup` is `{ id, conferenceId, name, memberEmails, inviteCode, createdAt }`;
-only the advisor receives `inviteCode`. A student is in at most one group per
-conference. The advisor creates empty groups; a student without a group may
-create one and is put in it. Group names are unique per conference, ignoring case.
-The advisor or a member renames a group or adds people; someone not yet in the
-conference joins it on the way, and someone in another group is refused. The
-advisor removes anyone from a group, a student only themselves. Only the advisor
-deletes a group, and only once it has no papers, regenerates its code, or sends a
-reminder. The advisor sees every group; a student only their own.
-
-### Paper, version and comment operations
-
-| Method | Path | Request | Success body |
-|---|---|---|---|
-| GET | `/papers/links` | — | `{ links: PaperLink[] }` |
-| GET | `/papers/by-project/{projectId}` | — | `{ conference, paper, currentUserRole }`, all nullable |
-| GET | `/papers/{paperId}` | — | `{ conference, paper, currentUserRole }` |
-| PATCH | `/papers/{paperId}` | `{ title }` | `Paper` |
-| DELETE | `/papers/{paperId}` | — | `{}` |
-| POST | `/papers/{paperId}/versions` | Multipart `pdf: File`, `note`, optional `pageCount` | Updated `Paper` (201) |
-| GET | `/papers/{paperId}/versions/{versionId}/pdf` | — | PDF bytes/Blob |
-| POST | `/papers/{paperId}/comments` | Multipart fields below, repeated `images` | `PaperComment` (201) |
-| GET | `/papers/{paperId}/attachments/{attachmentId}` | — | Image bytes/Blob |
-| PATCH | `/papers/{paperId}/comments/{commentId}` | `{ resolved: boolean }` | Updated `PaperComment` |
-| DELETE | `/papers/{paperId}/comments/{commentId}` | — | `{}` |
-| POST | `/papers/{paperId}/review` | `{ decision: 'changes_requested' \| 'approved', note }` | Updated `Paper` |
-| POST | `/papers/{paperId}/complete` | — | Updated `Paper` |
-
-A student adds a paper from a project they own or edit; it belongs to their
-group, so creating one requires a group. A project is at most one paper.
-`PaperLink` is `{ projectId, paperId, paperTitle, status, conferenceId,
-conferenceName, groupName }` for every paper the caller can see. Members rename
-the paper. Removing a paper keeps its project; the group may remove it until it
-is approved, the advisor at any time. Deleting the project removes its paper.
-
-`Paper` includes `id`, `conferenceId`, `groupId`, `projectId`, `title`,
-`groupName`, `memberEmails` (the group's), `status`, `versions`, `comments`,
-`history`, nullable `approvedVersionId`, `createdAt`, `updatedAt`.
-
-`PaperVersion` includes `id`, increasing `number`, `fileName`, `size`, nullable
-`pageCount`, `note`, `submittedAt`, `submittedBy: ConferencePerson`. PDF bytes
-are fetched separately and are not embedded in the paper JSON. PDFs are at most
-25 MiB and must start with `%PDF-`. The server counts pages itself and uses the
-client's `pageCount` only for a PDF it cannot read.
-
-Comment fields: `versionId`, `page`, `x`, `y`, `text`, repeated multipart
-`images` (not a JSON image array). FormData scalar fields are strings.
-`page` is 1-based; `x`, `y` are fractions in `[0, 1]`. Non-empty text or an
-image is required; at most 4 images of 5 MiB each, PNG, JPEG, GIF or WebP only
-(no SVG, which can carry script).
-
-`PaperComment` adds `id`, `attachments`, `author`, `authorRole`, `createdAt`,
-`resolved` to the version/pin/text fields. Attachments are `{ id, name, mimeType, size }`.
-Visible participants can comment/resolve; only the author deletes a comment,
-which also removes its stored images. PDFs and images are served with
-`Content-Disposition: attachment`; the app reads them as blobs.
-
-### States and access
-
-```text
-draft → submitted → changes_requested → submitted → approved → completed
-```
-
-- A group member's submission appends a version, sets `submitted` and clears
-  any approval. It is allowed in every state but `completed`.
-- Decisions answer the latest version of a `submitted` paper. Only the conference
-  advisor approves, requests changes or completes a paper. Completion requires
-  approval and is idempotent; it is a separate POST after final download, not a
-  side effect of GET.
-- Students see their group's papers; the advisor sees conference papers.
-  Admin role does not grant access to other advisors' conferences.
-- Late and over-limit versions are refused. `deadline: null` and `maxPages: null`
-  remove the respective constraints. Submissions close at the end of the
-  deadline day in Vietnam time (UTC+07:00).
-- History: `{ id, type, at, by, note, versionNumber }`; types are `created`,
-  `submitted`, `changes_requested`, `approved`, `completed`.
-
-### Notifications
-
-| Method | Path | Request | Success body |
-|---|---|---|---|
-| GET | `/notifications` | — | `{ notifications: AppNotification[] }` |
-| POST | `/notifications/read` | `{ ids?: string[] }`; omit IDs to mark all | `{}` |
-
-`AppNotification` is `{ id, title, body, href, createdAt, read }`. Notifications
-are addressed by email and cover invitations and joining, group changes,
-reminders, new papers, submissions, decisions, completion and removal. A caller
-reads and marks only their own. The bell polls every 30 seconds and on window
-focus. They are in-app only; no email is sent.
-
-### Remaining work
-
-- Add the conference, group, paper and notification operations and DTOs to
-  OpenAPI before client generation.
-- Email delivery for notifications.
+Profile supports local password change and explicit FTISU linking. Linking
+proves both identities, preserves the AIO UUID/projects and revokes local
+sessions. The FTISU subject remains opaque in provider User data. Link users
+before enabling primary FTISU; see [rollout instructions](../docs/integrations/auth-contract.md).
 
 ## Active Research Assistant scope
 

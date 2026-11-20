@@ -19,8 +19,12 @@ async function bootstrap(): Promise<void> {
   app.set('trust proxy', config.getOrThrow<number>('trustProxyHops'));
 
   app.setGlobalPrefix('api', {
-    exclude: [{ path: 'health', method: RequestMethod.GET },
-      { path: 'internal/auth/ftisu/resolve', method: RequestMethod.POST }],
+    exclude: [
+      { path: 'health', method: RequestMethod.GET },
+      { path: 'internal/auth/ftisu/resolve', method: RequestMethod.POST },
+      { path: 'internal/auth/resolve', method: RequestMethod.POST },
+      { path: 'internal/auth/local/resolve', method: RequestMethod.POST },
+    ],
   });
   const requestIdMiddleware = new RequestIdMiddleware();
   app.use((request: RequestWithId, response: Response, next: NextFunction) =>

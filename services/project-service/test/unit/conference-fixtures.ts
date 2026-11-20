@@ -26,6 +26,7 @@ export const ADVISOR: AuthenticatedUser = {
   role: 'user',
   academicRole: 'advisor',
 };
+export const ADMIN: AuthenticatedUser = { ...ADVISOR, role: 'admin', academicRole: undefined };
 export const STUDENT: AuthenticatedUser = {
   id: 'a0000000-0000-4000-8000-000000000002',
   name: 'An',
@@ -60,6 +61,7 @@ export function conferenceRow(overrides: Partial<ConferenceRow> = {}): Conferenc
     advisorId: ADVISOR.id,
     advisorName: ADVISOR.name,
     advisorEmail: ADVISOR.email,
+    reviewers: [{ email: ADVISOR.email, accountId: ADVISOR.id, name: ADVISOR.name }],
     createdAt: new Date('2026-01-01T00:00:00Z'),
     ...overrides,
   };
@@ -102,6 +104,8 @@ export function paperDto(row: PaperRow, overrides: Partial<PaperDto> = {}): Pape
     versions: [],
     comments: [],
     history: [],
+    reviews: [],
+    externalSubmissions: [],
     ...overrides,
   };
 }
@@ -145,6 +149,7 @@ export function world(
     isMember: jest.fn((_id: string, email: string) => Promise.resolve(members.includes(email))),
     create: jest.fn().mockResolvedValue(conference.id),
     update: jest.fn(),
+    replaceReviewers: jest.fn(),
     setInviteCode: jest.fn(),
     delete: jest.fn(),
     replaceMembers: jest.fn((_id: string, emails: string[]) =>
@@ -203,6 +208,8 @@ export function world(
     deleteComment: jest.fn(),
     findAttachment: jest.fn(),
     changeStatus: jest.fn(),
+    recordReview: jest.fn(),
+    confirmExternalSubmission: jest.fn().mockResolvedValue(true),
     linksFor: jest.fn().mockResolvedValue([]),
   } as Fake<PapersRepository>;
 

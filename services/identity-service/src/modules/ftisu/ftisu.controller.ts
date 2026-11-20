@@ -1,12 +1,9 @@
-import { Body, Controller, Get, HttpCode, Post, Query, Req, Res } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Post, Query, Req, Res, UseGuards } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import type { MessageResponseDto } from '../../shared/dto/message-response.dto';
 import { ApiException } from '../../shared/http/api-exception';
 import type { UserProfileResponseDto } from '../users/dto/user-profile-response.dto';
-import {
-  FTISU_ACCOUNT_FIELDS,
-  type FtisuAccountResponseDto,
-} from './dto/ftisu-account-response.dto';
+import { type FtisuAccountResponseDto } from './dto/ftisu-account-response.dto';
 import type { FtisuCallbackQueryDto } from './dto/ftisu-callback-query.dto';
 import { FtisuChangePasswordRequestDto } from './dto/ftisu-change-password-request.dto';
 import type { FtisuConfigurationDto } from './dto/ftisu-configuration.dto';
@@ -18,15 +15,24 @@ import { FtisuStartQueryDto } from './dto/ftisu-start-query.dto';
 import type { FtisuVerifyResponseDto } from './dto/ftisu-verify-response.dto';
 import { readCookie } from './ftisu.crypto';
 import { FtisuService } from './ftisu.service';
+import { AccessTokenGuard } from '../auth/guards/access-token.guard';
+import { CurrentAccount } from '../auth/decorators/current-account.decorator';
+import { TokenService } from '../auth/token.service';
+import type { AccountOrmEntity } from '../../database/entities/account.orm-entity';
+import { parseIdentityUser } from '../auth/identity-user';
+import type { TokenVerificationStatus } from '../auth/dto/ftisu-contract.dto';
 
 export const FTISU_SESSION_COOKIE = 'ftisu_session';
 const TRANSACTION_COOKIE = 'ftisu_oauth';
 /** Answer to register and password-recovery requests that FTISU has accepted. */
-const ACCEPTED: MessageResponseDto = { success: true, message: 'FTISU đã tiếp nhận yêu cầu.' };
+const ACCEPTED: MessageResponseDto = { success: true, message: 'FTISU received the request.' };
 
 @Controller('auth/ftisu')
 export class FtisuController {
-  constructor(private readonly ftisu: FtisuService) {}
+  constructor(
+    private readonly ftisu: FtisuService,
+    private readonly tokens: TokenService,
+  ) {}
 
   @Get('config')
   config(@Res({ passthrough: true }) response: Response): FtisuConfigurationDto {
@@ -80,6 +86,33 @@ export class FtisuController {
     }
   }
 
+  @Post('link/start')
+  @HttpCode(200)
+  @UseGuards(AccessTokenGuard)
+  async startLink(
+    @Body() input: FtisuStartQueryDto,
+    @CurrentAccount() account: AccountOrmEntity,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<{ success: true; data: { authorizationUrl: string } }> {
+    this.browserRequest(request, response);
+    if (account.authProvider !== 'local')
+      throw new ApiException('FTISU_ALREADY_LINKED', 'The account is already managed by FTISU.', 409);
+    const claims = await this.tokens.verifyAccessToken(request.headers.authorization!.slice(7));
+    const started = await this.ftisu.start(input.next, {
+      accountId: account.id,
+      sessionId: claims.sid,
+    });
+    response.cookie(TRANSACTION_COOKIE, started.transaction, {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: this.secure,
+      path: '/api/auth/ftisu/callback',
+      maxAge: 600_000,
+    });
+    return { success: true, data: { authorizationUrl: started.url } };
+  }
+
   @Get('session')
   async session(
     @Req() request: Request,
@@ -111,6 +144,8 @@ export class FtisuController {
     try {
       await this.ftisu.logout(this.sessionCookie(request));
     } finally {
+      response.clearCookie('aio_session', { path: '/' });
+      response.clearCookie(TRANSACTION_COOKIE, { path: '/api/auth/ftisu/callback' });
       response.clearCookie(FTISU_SESSION_COOKIE, {
         httpOnly: true,
         sameSite: 'lax',
@@ -118,7 +153,7 @@ export class FtisuController {
         path: '/api',
       });
     }
-    return { success: true, message: 'Đã đăng xuất FTISU.' };
+    return { success: true, message: 'Signed out of FTISU.' };
   }
 
   @Post('login')
@@ -132,7 +167,7 @@ export class FtisuController {
     const raw = await this.ftisu.login(input);
     this.setSession(response, raw);
     const session = await this.ftisu.session(raw);
-    return { success: true, message: 'Đã đăng nhập FTISU.', data: session.user };
+    return { success: true, message: 'Signed in with FTISU.', data: session.user };
   }
 
   @Post('register')
@@ -181,9 +216,7 @@ export class FtisuController {
     const record = result.result ?? {};
     return {
       success: true,
-      data: Object.fromEntries(
-        FTISU_ACCOUNT_FIELDS.filter((key) => key in record).map((key) => [key, record[key]]),
-      ),
+      data: parseIdentityUser(record),
     };
   }
 
@@ -194,10 +227,24 @@ export class FtisuController {
   ): Promise<FtisuVerifyResponseDto> {
     this.noCache(response);
     const result = await this.ftisu.session(this.sessionCookie(request), false, 'verify');
+    const status = result.result?.status;
+    if (
+      status !== undefined &&
+      !['valid', 'expired', 'revoked', 'invalid'].includes(status as string)
+    ) {
+      throw new ApiException(
+        'FTISU_INVALID_IDENTITY',
+        'FTISU returned an invalid token status.',
+        503,
+      );
+    }
     // Never return the upstream access/refresh token, even to the signed-in browser.
     return {
       success: true,
-      data: { active: result.result?.active === true, status: result.result?.status },
+      data: {
+        active: result.result?.active === true,
+        status: status as TokenVerificationStatus | undefined,
+      },
     };
   }
 
@@ -210,7 +257,7 @@ export class FtisuController {
   ): Promise<MessageResponseDto> {
     this.browserRequest(request, response);
     await this.ftisu.changePassword(this.sessionCookie(request), input);
-    return { success: true, message: 'Đã đổi mật khẩu FTISU.' };
+    return { success: true, message: 'FTISU password changed.' };
   }
 
   private sessionCookie(request: Request): string {
@@ -228,6 +275,7 @@ export class FtisuController {
     this.ftisu.assertBrowserOrigin(request.header('origin'));
   }
   private setSession(response: Response, raw: string): void {
+    response.clearCookie('aio_session', { path: '/' });
     response.cookie(FTISU_SESSION_COOKIE, raw, {
       httpOnly: true,
       sameSite: 'lax',

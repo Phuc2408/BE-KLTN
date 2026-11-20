@@ -18,7 +18,7 @@ describe('API gateway', () => {
   const jwt = new JwtService({ secret: SECRET });
   const token = (role: string, expiresIn = 900): Promise<string> =>
     jwt.signAsync(
-      { typ: 'access', role },
+      { typ: 'access', role, sub: 'test-user' },
       { issuer: 'kltn-identity-service', audience: 'kltn-api', expiresIn },
     );
   const http = (): ReturnType<typeof request> => request(app.getHttpServer());
@@ -33,8 +33,33 @@ describe('API gateway', () => {
       let body = '';
       req.on('data', (chunk: Buffer) => (body += chunk.toString()));
       req.on('end', () => {
-        received.push({ url: req.url, body, authorization: req.headers.authorization, cookie: req.headers.cookie });
-        if (req.url === '/internal/auth/ftisu/resolve') {
+        if (req.url === '/internal/auth/resolve') {
+          try {
+            const { accessToken } = JSON.parse(body) as { accessToken: string };
+            const claims = jwt.verify<{ sub: string }>(accessToken, {
+              algorithms: ['HS256'],
+              issuer: 'kltn-identity-service',
+              audience: 'kltn-api',
+            });
+            if (!claims.sub) throw new Error('Missing subject');
+            res.writeHead(200, { 'content-type': 'application/json' });
+            res.end(JSON.stringify({ accessToken }));
+          } catch {
+            res.writeHead(401, { 'content-type': 'application/json' });
+            res.end(JSON.stringify({ code: 'AUTH_ACCESS_TOKEN_INVALID' }));
+          }
+          return;
+        }
+        received.push({
+          url: req.url,
+          body,
+          authorization: req.headers.authorization,
+          cookie: req.headers.cookie,
+        });
+        if (
+          req.url === '/internal/auth/ftisu/resolve' ||
+          req.url === '/internal/auth/local/resolve'
+        ) {
           res.writeHead(200, { 'content-type': 'application/json' });
           res.end(JSON.stringify({ accessToken: resolvedToken }));
           return;
@@ -101,15 +126,24 @@ describe('API gateway', () => {
     expect(res.status).toBe(200);
   });
 
-  it.each(['/api/users/profile', '/api/projects/p1/compilations/j1', '/api/ai/detect', '/api/auth/login'])(
-    'removes FTISU cookies before proxying %s, including bearer-authenticated requests', async path => {
+  it.each([
+    '/api/users/profile',
+    '/api/projects/p1/compilations/j1',
+    '/api/ai/detect',
+    '/api/auth/login',
+  ])(
+    'removes FTISU cookies before proxying %s, including bearer-authenticated requests',
+    async (path) => {
       const bearer = `Bearer ${await token('user')}`;
-      const res = await http().get(path).set('authorization', bearer)
+      const res = await http()
+        .get(path)
+        .set('authorization', bearer)
         .set('cookie', `ftisu_session=${'x'.repeat(43)}; ftisu_oauth=transaction; theme=dark`);
       expect(res.status).toBe(200);
       expect(received[0].cookie).toBe('theme=dark');
       expect(received[0].authorization).toBe(bearer);
-    });
+    },
+  );
 
   it('resolves cookie authentication and forwards only the internal bearer', async () => {
     const session = 'x'.repeat(43);
@@ -118,16 +152,40 @@ describe('API gateway', () => {
     expect(received).toHaveLength(2);
     expect(received[0].url).toBe('/internal/auth/ftisu/resolve');
     expect(JSON.parse(received[0].body)).toEqual({ sessionToken: session });
-    expect(received.every(request => request.cookie === undefined)).toBe(true);
+    expect(received.every((request) => request.cookie === undefined)).toBe(true);
     expect(received[1].authorization).toMatch(/^Bearer /);
   });
 
+  it('resolves the local HttpOnly cookie and strips it from downstream requests', async () => {
+    const session = 'l'.repeat(43);
+    const response = await http()
+      .get('/api/ai/detect')
+      .set('cookie', `aio_session=${session}; theme=dark`);
+    expect(response.status).toBe(200);
+    expect(received[0].url).toBe('/internal/auth/local/resolve');
+    expect(JSON.parse(received[0].body)).toEqual({ sessionToken: session });
+    expect(received[1].cookie).toBe('theme=dark');
+  });
+
+  it('rejects expired bearer tokens before they reach downstream services', async () => {
+    expect(
+      (
+        await http()
+          .get('/api/users/profile')
+          .set('authorization', `Bearer ${await token('user', -60)}`)
+      ).status,
+    ).toBe(401);
+    expect(received).toHaveLength(0);
+  });
+
   it.each(['/api/auth/ftisu/session', '/api/auth/ftisu/callback'])(
-    'preserves cookies for the FTISU identity endpoint %s', async path => {
+    'preserves cookies for the FTISU identity endpoint %s',
+    async (path) => {
       const cookie = `ftisu_session=${'x'.repeat(43)}; ftisu_oauth=transaction`;
       expect((await http().get(path).set('cookie', cookie)).status).toBe(200);
       expect(received[0].cookie).toBe(cookie);
-    });
+    },
+  );
 
   it('refuses a non-admin on admin routes', async () => {
     const res = await http()
@@ -176,19 +234,26 @@ describe('API gateway', () => {
     const response = await http().post('/api/ai/detect').set('authorization', bearer).send(payload);
     expect(response.status).toBe(200);
     expect(received[0]).toEqual({
-      url: '/api/ai/detect', body: JSON.stringify(payload), authorization: bearer,
+      url: '/api/ai/detect',
+      body: JSON.stringify(payload),
+      authorization: bearer,
     });
   });
 
   it('streams AI file uploads and routes reserved research capabilities to the same service', async () => {
     const bearer = `Bearer ${await token('user')}`;
-    const upload = await http().post('/api/ai/detect-file').set('authorization', bearer)
+    const upload = await http()
+      .post('/api/ai/detect-file')
+      .set('authorization', bearer)
       .attach('file', Buffer.from('paper text'), 'paper.txt');
     expect(upload.status).toBe(200);
     expect(received[0].url).toBe('/api/ai/detect-file');
     expect(received[0].body).toContain('paper text');
 
-    const research = await http().post('/api/research/review').set('authorization', bearer).send({ text: 'paper' });
+    const research = await http()
+      .post('/api/research/review')
+      .set('authorization', bearer)
+      .send({ text: 'paper' });
     expect(research.status).toBe(200);
     expect(received[1].url).toBe('/api/research/review');
   });

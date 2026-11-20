@@ -23,9 +23,11 @@ export class FtisuRepository {
     encryptedTokens: string;
     user: FtisuUser;
     issuer: string;
+    link?: { accountId: string; sessionId: string };
   }): Promise<void> {
     try {
       await this.dataSource.transaction(async (manager) => {
+        if (input.link) await this.linkLocalAccount(manager, input.issuer, input.user, input.link);
         const account = await this.syncAccount(manager, input.issuer, input.user);
         await manager.query(
           `INSERT INTO ftisu_sessions(id, token_hash, account_id, encrypted_tokens, expires_at)
@@ -40,6 +42,60 @@ export class FtisuRepository {
       if ((error as { code?: string }).code === '23505') throw identityConflict();
       throw error;
     }
+  }
+
+  /** Explicit proof of both identities; never infer a merge from email alone. */
+  private async linkLocalAccount(
+    manager: EntityManager,
+    issuer: string,
+    user: FtisuUser,
+    link: { accountId: string; sessionId: string },
+  ): Promise<void> {
+    await lockIdentity(manager, issuer, user.sub);
+    const accounts = manager.getRepository(AccountOrmEntity);
+    const account = await accounts.findOne({
+      where: { id: link.accountId },
+      lock: { mode: 'pessimistic_write' },
+    });
+    if (!account || account.authProvider !== 'local' || isAccountBanned(account))
+      throw sessionInvalid();
+    if (
+      user.email_verified !== true ||
+      typeof user.email !== 'string' ||
+      account.email.toLowerCase() !== user.email.toLowerCase().trim()
+    ) {
+      throw new ApiException(
+        'FTISU_LINK_EMAIL_MISMATCH',
+        'Both accounts need the same email, verified by FTISU.',
+        409,
+      );
+    }
+    const existing = await accounts.findOneBy({ ftisuIssuer: issuer, ftisuSubject: user.sub });
+    if (existing && existing.id !== account.id) throw identityConflict();
+    const active = await manager.query<{ id: string }[]>(
+      `SELECT current.id FROM refresh_sessions original JOIN refresh_sessions current ON current.family_id=original.family_id
+       WHERE original.id=$1 AND original.account_id=$2 AND current.revoked_at IS NULL AND current.expires_at>now()
+       FOR UPDATE OF current`,
+      [link.sessionId, account.id],
+    );
+    if (!active.length) throw sessionInvalid();
+    await accounts.update(account.id, {
+      authProvider: 'ftisu',
+      ftisuIssuer: issuer,
+      ftisuSubject: user.sub,
+    });
+    await manager.query(
+      'UPDATE refresh_sessions SET revoked_at=now() WHERE account_id=$1 AND revoked_at IS NULL',
+      [account.id],
+    );
+    await manager.query(
+      'UPDATE local_browser_sessions SET revoked_at=now() WHERE account_id=$1 AND revoked_at IS NULL',
+      [account.id],
+    );
+    await manager.query(
+      'UPDATE password_reset_tokens SET consumed_at=now() WHERE account_id=$1 AND consumed_at IS NULL',
+      [account.id],
+    );
   }
 
   /** Ordinary token reads do not serialize requests behind provider calls. */
@@ -168,7 +224,7 @@ export class FtisuRepository {
       !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(user.email) ||
       user.email.length > 254
     ) {
-      throw new ApiException('FTISU_EMAIL_REQUIRED', 'Tài khoản FTISU cần email đã xác minh.', 403);
+      throw new ApiException('FTISU_EMAIL_REQUIRED', 'The FTISU account needs a verified email.', 403);
     }
     await lockIdentity(manager, issuer, user.sub);
     const accounts = manager.getRepository(AccountOrmEntity);
@@ -200,6 +256,8 @@ export class FtisuRepository {
       firstName: first.slice(0, 60),
       lastName: rest.join(' ').slice(0, 60),
       ftisuRoles: roles,
+      identityRoles: roles,
+      identityFullName: user.name ?? null,
       role: roles.includes('Admin') ? 'admin' : 'user',
     });
     return accounts.save(account);
@@ -232,7 +290,7 @@ async function lockIdentity(
 export function sessionInvalid(): ApiException {
   return new ApiException(
     'FTISU_SESSION_INVALID',
-    'Phiên FTISU đã hết hạn. Vui lòng đăng nhập lại.',
+    'The FTISU session expired. Please sign in again.',
     401,
   );
 }
@@ -254,7 +312,7 @@ export function invalidatesSession(error: unknown): error is ApiException {
 function identityConflict(): ApiException {
   return new ApiException(
     'FTISU_ACCOUNT_LINK_REQUIRED',
-    'Email này đã thuộc tài khoản khác trên LaTeX Studio. Cần quản trị viên xác minh liên kết tài khoản.',
+    'This email belongs to another LaTeX Studio account. An administrator needs to verify the account link.',
     409,
   );
 }

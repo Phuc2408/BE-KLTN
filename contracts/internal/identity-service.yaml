@@ -5,6 +5,44 @@ info:
 servers:
   - url: http://identity-service:3001
 paths:
+  /internal/auth/resolve:
+    post:
+      operationId: resolveAuthenticatedBearer
+      description: Gateway only. Verifies local public ES256 or internal HS256 token, live session, current roles and account status; issues an internal bearer. Raw FTISU tokens are never accepted as AIO tokens.
+      security: [{internalServiceToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [accessToken]
+              properties:
+                accessToken: {type: string, writeOnly: true}
+      responses:
+        '200': {$ref: '#/components/responses/InternalBearer'}
+        '401': {description: Token or session invalid/revoked.}
+        '403': {description: Invalid service credential or local provider disabled.}
+        '423': {description: Account banned.}
+  /internal/auth/local/resolve:
+    post:
+      operationId: resolveLocalBrowserSession
+      description: Gateway only. Resolves the opaque local HttpOnly cookie and active refresh family. Never expose the resulting bearer to browsers.
+      security: [{internalServiceToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sessionToken]
+              properties:
+                sessionToken: {type: string, minLength: 43, maxLength: 43, writeOnly: true}
+      responses:
+        '200': {$ref: '#/components/responses/InternalBearer'}
+        '401': {description: Session invalid or revoked.}
+        '403': {description: Invalid service credential or local provider disabled.}
+        '423': {description: Account banned.}
   /internal/auth/ftisu/resolve:
     post:
       operationId: resolveFtisuApplicationSession
@@ -35,6 +73,16 @@ paths:
         '429': {description: FTISU rate limit reached.}
         '503': {description: Provider unavailable or integration disabled.}
 components:
+  responses:
+    InternalBearer:
+      description: Request-scoped server-to-server bearer.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [accessToken]
+            properties:
+              accessToken: {type: string}
   securitySchemes:
     internalServiceToken:
       type: apiKey

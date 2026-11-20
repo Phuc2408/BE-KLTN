@@ -1,7 +1,24 @@
 import { ftisuConfiguration, type FtisuConfig } from '../../modules/ftisu/ftisu.config';
+import { readFileSync } from 'node:fs';
 
 export interface Environment {
   ftisu: FtisuConfig;
+  auth: {
+    provider: 'local' | 'ftisu';
+    clientId: string;
+    clientSecret: string;
+    uitEmailDomain: string;
+    issuer: string;
+    signingPrivateKey?: string;
+  };
+  mail: {
+    host: string;
+    port: number;
+    secure: boolean;
+    user: string;
+    password: string;
+    from: string;
+  };
   nodeEnv: 'development' | 'test' | 'production';
   port: number;
   database: {
@@ -83,9 +100,30 @@ export function validateEnvironment(config: Record<string, unknown>): Record<str
   integer(config, 'REFRESH_TOKEN_TTL_DAYS', 30);
   integer(config, 'PASSWORD_RESET_TTL_MINUTES', 30);
   integer(config, 'TRUST_PROXY_HOPS', 0, 0);
+  if (integer(config, 'SMTP_PORT', 587) > 65535)
+    throw new Error('SMTP_PORT must be a valid TCP port');
+  boolean(config, 'SMTP_SECURE', false);
+  if (
+    config.LOCAL_AUTH_CLIENT_ID !== undefined &&
+    (typeof config.LOCAL_AUTH_CLIENT_ID !== 'string' || !config.LOCAL_AUTH_CLIENT_ID.trim())
+  ) {
+    throw new Error('LOCAL_AUTH_CLIENT_ID must not be empty');
+  }
   boolean(config, 'DATABASE_SSL', false);
   boolean(config, 'RETURN_PASSWORD_RESET_URL', false);
-  ftisuConfiguration(config);
+  const provider = config.AUTH_PROVIDER ?? 'local';
+  if (!['local', 'ftisu'].includes(provider as string))
+    throw new Error('AUTH_PROVIDER must be local or ftisu');
+  const ftisu = ftisuConfiguration(config);
+  if (provider === 'ftisu' && !ftisu.enabled)
+    throw new Error('AUTH_PROVIDER=ftisu requires configured FTISU_ENABLED=true');
+  if (
+    config.LOCAL_AUTH_UIT_EMAIL_DOMAIN &&
+    (typeof config.LOCAL_AUTH_UIT_EMAIL_DOMAIN !== 'string' ||
+      !/^[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/.test(config.LOCAL_AUTH_UIT_EMAIL_DOMAIN))
+  ) {
+    throw new Error('LOCAL_AUTH_UIT_EMAIL_DOMAIN must be a domain without @');
+  }
 
   return config;
 }
@@ -93,6 +131,24 @@ export function validateEnvironment(config: Record<string, unknown>): Record<str
 export function configuration(): Environment {
   return {
     ftisu: ftisuConfiguration(process.env),
+    auth: {
+      provider: (process.env.AUTH_PROVIDER ?? 'local') as 'local' | 'ftisu',
+      clientId: process.env.LOCAL_AUTH_CLIENT_ID ?? 'aio-local',
+      clientSecret: process.env.LOCAL_AUTH_CLIENT_SECRET ?? '',
+      uitEmailDomain: process.env.LOCAL_AUTH_UIT_EMAIL_DOMAIN ?? '',
+      issuer: process.env.LOCAL_AUTH_ISSUER ?? process.env.FRONTEND_URL!,
+      signingPrivateKey: process.env.LOCAL_AUTH_SIGNING_KEY_FILE
+        ? readFileSync(process.env.LOCAL_AUTH_SIGNING_KEY_FILE, 'utf8')
+        : process.env.LOCAL_AUTH_SIGNING_PRIVATE_KEY,
+    },
+    mail: {
+      host: process.env.SMTP_HOST ?? '',
+      port: Number(process.env.SMTP_PORT ?? 587),
+      secure: process.env.SMTP_SECURE === 'true',
+      user: process.env.SMTP_USER ?? '',
+      password: process.env.SMTP_PASSWORD ?? '',
+      from: process.env.SMTP_FROM ?? 'AIO <noreply@localhost>',
+    },
     nodeEnv: (process.env.NODE_ENV ?? 'development') as Environment['nodeEnv'],
     port: Number(process.env.PORT ?? 3001),
     database: {

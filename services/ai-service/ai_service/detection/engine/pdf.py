@@ -15,11 +15,11 @@ def pdf_to_text(data: bytes):
         t = page.extract_text() or ""
         lines += t.split("\n") + [""]
     if not any(l.strip() for l in lines):
-        return "", ["Không đọc được chữ từ PDF (có thể là PDF dạng ảnh quét; cần OCR)."]
+        return "", ["No text could be read from the PDF (it may be a scanned image; OCR is needed)."]
     kept = []
     for l in lines:
         if _REF.match(l):
-            warn.append("Đã cắt phần tài liệu tham khảo (từ dòng 'References' trở đi).")
+            warn.append("The references were cut off (from the 'References' line on).")
             break
         kept.append(l.rstrip())
     longest = max((len(l) for l in kept), default=0) or 1
@@ -38,5 +38,5 @@ def pdf_to_text(data: bytes):
             cur = (cur + " " + s) if cur else s
     if cur:
         paras.append(cur)
-    warn.append("Văn bản trích từ PDF có thể chứa nhiễu (cột, công thức, bảng, đầu/cuối trang); hãy kiểm tra lại hoặc dán văn bản sạch để có kết quả đáng tin hơn.")
+    warn.append("Text extracted from a PDF can contain noise (columns, math, tables, headers and footers); check it, or paste clean text for a more reliable result.")
     return "\n\n".join(paras), warn

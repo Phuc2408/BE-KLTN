@@ -29,6 +29,7 @@ import { ResolveCommentRequestDto } from './dto/resolve-comment-request.dto';
 import { ReviewPaperRequestDto } from './dto/review-paper-request.dto';
 import { SubmitVersionRequestDto } from './dto/submit-version-request.dto';
 import { UpdatePaperRequestDto } from './dto/update-paper-request.dto';
+import { ConfirmSubmissionRequestDto } from './dto/confirm-submission-request.dto';
 import {
   MAX_COMMENT_IMAGE_BYTES,
   MAX_COMMENT_IMAGES,
@@ -163,16 +164,27 @@ export class PapersController {
     @Param('paperId') paperId: string,
     @Body() input: ReviewPaperRequestDto,
   ): Promise<PaperDto> {
-    return this.papers.review(paperId, input.decision, input.note ?? '', user);
+    return this.papers.review(paperId, input.decision, input.note ?? '', user, input.versionId);
   }
 
-  /** The advisor has downloaded the approved PDF to submit it. */
+  /** Compatibility route: now an explicit external-submission confirmation. */
   @Post(':paperId/complete')
   @HttpCode(200)
   complete(
     @CurrentUser() user: AuthenticatedUser,
     @Param('paperId') paperId: string,
+    @Body() input: ConfirmSubmissionRequestDto,
   ): Promise<PaperDto> {
-    return this.papers.complete(paperId, user);
+    return this.papers.complete(paperId, user, input.versionId);
+  }
+
+  @Post(':paperId/external-submissions')
+  @HttpCode(200)
+  confirmExternalSubmission(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('paperId') paperId: string,
+    @Body() input: ConfirmSubmissionRequestDto,
+  ): Promise<PaperDto> {
+    return this.papers.complete(paperId, user, input.versionId);
   }
 }

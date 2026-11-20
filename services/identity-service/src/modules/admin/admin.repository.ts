@@ -263,7 +263,7 @@ export class AdminRepository {
       const resets = manager.getRepository(PasswordResetTokenOrmEntity);
       if (account.authProvider === 'ftisu') {
         throw new ApiException(
-          'FTISU_PASSWORD_MANAGED', 'Mật khẩu tài khoản này được quản lý tại FTISU LMS.', 409);
+          'FTISU_PASSWORD_MANAGED', 'This account’s password is managed in FTISU LMS.', 409);
       }
       await resets.update(
         { accountId: account.id, consumedAt: IsNull() },
