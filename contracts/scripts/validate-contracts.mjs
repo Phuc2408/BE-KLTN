@@ -5,7 +5,7 @@ import { isDeepStrictEqual } from 'node:util';
 
 const files = ['openapi.yaml', 'asyncapi.yaml'];
 const requiredFrontendOperations = [
-  'createRevisionJob', 'sendRevisionFeedback', 'getRevisionJob', 'cancelRevisionJob', 'streamRevisionJob',
+  'createRevisionJob', 'sendRevisionFeedback', 'regenerateRevision', 'getRevisionJob', 'cancelRevisionJob', 'streamRevisionJob',
   'contractLogin', 'contractRefresh', 'contractLogout', 'contractMe', 'contractVerify', 'contractRegister', 'contractForgotPassword', 'contractResetPassword', 'contractChangePassword', 'getAuthConfiguration', 'getLocalBrowserSession', 'refreshLocalBrowserSession', 'logoutLocalBrowserSession', 'startFtisuAccountLink', 'getLocalAuthJwks', 'listConferences', 'createConference', 'getConference', 'updateConference', 'deleteConference', 'regenerateConferenceInvite', 'setConferenceMembers', 'setConferenceReviewers', 'getConferenceInvite', 'joinConferenceInvite', 'createConferenceGroup', 'renameConferenceGroup', 'deleteConferenceGroup', 'regenerateGroupInvite', 'addGroupMembers', 'removeGroupMember', 'remindConferenceGroup', 'createConferencePaper', 'listPaperLinks', 'getPaperByProject', 'getPaper', 'renamePaper', 'removePaper', 'submitPaperVersion', 'downloadPaperVersion', 'addPaperComment', 'setPaperCommentResolved', 'deletePaperComment', 'downloadPaperCommentImage', 'reviewPaperVersion', 'confirmExternalSubmission', 'completePaperLegacy', 'listReviewNotifications', 'markReviewNotificationsRead',
   'getFtisuConfiguration', 'startFtisuLogin', 'completeFtisuLogin', 'getFtisuSession',
   'refreshFtisuSession', 'logoutFtisuSession', 'loginFtisuDirect', 'registerFtisuStudent',
