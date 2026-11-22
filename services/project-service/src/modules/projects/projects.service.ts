@@ -58,6 +58,10 @@ export class ProjectsService {
       ...(project.mainNodeId ? { mainNodeId: project.mainNodeId } : {}),
       currentUserRole: project.role,
       ...(project.ownerName ? { ownerName: project.ownerName } : {}),
+      // The latest PDF, for members who cannot compile, such as viewers.
+      ...(project.lastPdfJobId
+        ? { pdfUrl: `/projects/${project.id}/compilations/${project.lastPdfJobId}/pdf` }
+        : {}),
     };
   }
 

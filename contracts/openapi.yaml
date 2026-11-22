@@ -3906,6 +3906,9 @@ components:
         mainNodeId: { type: string }
         currentUserRole: { $ref: '#/components/schemas/ProjectRole' }
         ownerName: { type: string }
+        pdfUrl:
+          type: string
+          description: Path of the latest successful build's PDF; absent before the first one.
     RenameProjectRequest:
       type: object
       additionalProperties: false
