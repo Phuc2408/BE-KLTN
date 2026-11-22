@@ -640,6 +640,25 @@ paths:
               schema: { type: string, format: binary }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+  /projects/{projectId}/zip:
+    get:
+      tags: [ Files ]
+      operationId: downloadProjectZip
+      description: >
+        Every folder, text file and asset of the project in one ZIP, laid out
+        as in the editor. Any member may download it.
+      parameters:
+        - $ref: '#/components/parameters/ProjectId'
+      responses:
+        '200':
+          description: The project as a ZIP archive
+          headers:
+            Content-Disposition:
+              schema: { type: string }
+          content:
+            application/zip:
+              schema: { type: string, format: binary }
+        '403': { $ref: '#/components/responses/Forbidden' }
   /projects/{projectId}/compilations:
     post:
       tags: [ Compile ]

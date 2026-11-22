@@ -94,6 +94,19 @@ export class FilesController {
     });
   }
 
+  @Get('zip')
+  async zip(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('projectId') projectId: string,
+  ): Promise<StreamableFile> {
+    const archive = await this.filesService.zip(projectId, user.id);
+    return new StreamableFile(archive.bytes, {
+      type: 'application/zip',
+      length: archive.bytes.byteLength,
+      disposition: `attachment; filename*=UTF-8''${encodeURIComponent(archive.fileName)}`,
+    });
+  }
+
   @Get('files/:nodeId')
   getFile(
     @CurrentUser() user: AuthenticatedUser,
