@@ -197,8 +197,22 @@ Extract it once so `models/academic-revision/` exists:
 tar.exe -xf models/academic-revision-windows-x64.zip -C models
 ```
 
-Run it in one of two ways. The gateway reaches it at `REVISION_URL`; until the
-models are loaded its routes answer `503 DEPENDENCY_UNAVAILABLE`.
+On Windows, `deploy/local/start.ps1` starts the stack with the right one of the
+ways below: Compose with an NVIDIA GPU, the host otherwise. It takes `-Build`
+after new code and `-DryRun` to print what it would run.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File deploy\local\start.ps1 -Build
+```
+
+It names the Compose file by its full path. If the stack was last started with
+the drive letter in another case (`d:\` against `D:\`), Compose recreates the
+containers that bind-mount a folder, the databases among them. Their data stays
+in its volumes.
+
+To start it yourself instead, choose one of the ways below. The gateway reaches
+the service at `REVISION_URL`; until the models are loaded its routes answer
+`503 DEPENDENCY_UNAVAILABLE`.
 
 ### In Compose (starts with the stack)
 
@@ -213,21 +227,24 @@ REVISION_URL=http://revision-service:8100
 server on the bundle's Qwen2.5-7B GGUF) and `revision-service` (the bundle's
 Python service, built from `deploy/local/revision/Dockerfile`). Both read the
 models from the bundle, read-only; set `REVISION_BUNDLE_DIR` if it lives
-elsewhere.
+elsewhere. Loading takes a minute or two; `revision-service` turns healthy when
+`/readyz` does.
 
 With an NVIDIA GPU, add `compose.gpu.yaml` as for the AI service: the LLM then
-runs on the GPU, from llama.cpp's CUDA 12 image. Docker Desktop gives containers
-no AMD or Intel GPU, so on such a machine the LLM runs on the CPU in Compose:
-slower than the host's Vulkan run below, with nothing to start by hand. On the
-project laptop (Ryzen AI 7 350, Radeon 860M) a three-sentence job took about
-100 s in Compose and about 20 s on the host. Loading takes a minute or two; `revision-service` turns healthy when
-`/readyz` does.
+runs on the GPU, from llama.cpp's CUDA 12 image. This has not been run on an
+NVIDIA machine yet; only the merged configuration was checked.
+
+Docker Desktop gives containers no AMD or Intel GPU, so on such a machine the LLM
+runs on the CPU in Compose, which is much slower than the host's Vulkan run
+below. On the project laptop (Ryzen AI 7 350, Radeon 860M) a three-sentence job
+took about 20 s on the host. In Compose the first one took about 100 s, and the
+same job sent again had not finished after 400 s.
 
 ### On the Windows host (GPU)
 
 ```powershell
-.modelsacademic-revisionun.ps1 --verify      # once
-.modelsacademic-revisionun.ps1 --gpu-layers 99  # each time; 0 forces CPU
+.\models\academic-revision\run.ps1 --verify         # once
+.\models\academic-revision\run.ps1 --gpu-layers 99  # each time; 0 forces CPU
 Invoke-RestMethod http://127.0.0.1:8100/readyz
 ```
 
@@ -245,13 +262,14 @@ The gateway only needs `REVISION_URL`, so the service can run on a teammate's
 GPU machine while the rest of the stack runs elsewhere. The gateway still signs
 in users and binds each job to its user; the revision service itself has no
 authentication, so reach it over a private network, never a public URL or
-tunnel. With [Tailscale](https://tailscale.com) on both machines:
+tunnel. These steps use [Tailscale](https://tailscale.com) on both machines and
+have not been run end to end yet:
 
 1. On the GPU machine, extract the bundle and start it on its Tailscale address
    only, which keeps it off the local network and the Internet:
 
    ```powershell
-   .modelsacademic-revisionun.ps1 --gpu-layers 99 --host 100.x.y.z
+   .\models\academic-revision\run.ps1 --gpu-layers 99 --host 100.x.y.z
    ```
 
    Allow `python.exe` through Windows Firewall when asked, for private networks.
