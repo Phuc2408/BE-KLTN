@@ -189,27 +189,51 @@ missing directories cause an explicit mount failure rather than an empty model.
 ## Academic revision
 
 The revision service ships as a Windows x64 bundle with its own Python, llama.cpp
-and models (about 10.4 GB), so it runs on the host rather than in Compose. It is
-separate from the RIVF detector: do not point `AI_MODEL_DIR` at it. The bundle is
-not in Git; `models/.gitignore` keeps it out.
+and models (about 10.4 GB). It is separate from the RIVF detector: do not point
+`AI_MODEL_DIR` at it. The bundle is not in Git; `models/.gitignore` keeps it out.
+Extract it once so `models/academic-revision/` exists:
 
 ```powershell
-# Once: extract academic-revision-windows-x64.zip so models/academic-revision/ exists
 tar.exe -xf models/academic-revision-windows-x64.zip -C models
-.\models\academic-revision\run.ps1 --verify
+```
 
-# Each time. --gpu-layers 99 uses Vulkan; 0 forces CPU.
-.\models\academic-revision\run.ps1 --gpu-layers 99
+Run it in one of two ways. The gateway reaches it at `REVISION_URL`; until the
+models are loaded its routes answer `503 DEPENDENCY_UNAVAILABLE`.
+
+### In Compose (starts with the stack)
+
+Set these in `deploy/local/.env`:
+
+```dotenv
+COMPOSE_PROFILES=revision
+REVISION_URL=http://revision-service:8100
+```
+
+`docker compose ... up -d` then also starts `revision-llm` (llama.cpp's Linux
+server on the bundle's Qwen2.5-7B GGUF) and `revision-service` (the bundle's
+Python service, built from `deploy/local/revision/Dockerfile`). Both read the
+models from the bundle, read-only; set `REVISION_BUNDLE_DIR` if it lives
+elsewhere. Docker Desktop gives containers no AMD or Intel GPU, so the LLM runs
+on the CPU there: slower than the host's Vulkan run below, with nothing to start
+by hand. On the project laptop (Ryzen AI 7 350, Radeon 860M) a three-sentence
+job took about 100 s in Compose and about 20 s on the host. Loading takes a minute or two; `revision-service` turns healthy when
+`/readyz` does.
+
+### On the Windows host (GPU)
+
+```powershell
+.modelsacademic-revisionun.ps1 --verify      # once
+.modelsacademic-revisionun.ps1 --gpu-layers 99  # each time; 0 forces CPU
 Invoke-RestMethod http://127.0.0.1:8100/readyz
 ```
 
-Models take about 30 seconds to load; until then the routes answer
-`503 DEPENDENCY_UNAVAILABLE`. The gateway reaches the service at
-`REVISION_URL`, by default `http://host.docker.internal:8100`.
+Keep `REVISION_URL=http://host.docker.internal:8100` (the default) and leave the
+`revision` profile off. Models take about 30 seconds to load.
 
 **Keep the default `--host 127.0.0.1`.** The service has no authentication, so
 `--host 0.0.0.0` lets anyone on the network read jobs and use the model. Docker
 Desktop reaches a loopback service through `host.docker.internal` without it.
+In Compose the service is likewise reachable only on the internal network.
 
 ## Persistence and reset
 
