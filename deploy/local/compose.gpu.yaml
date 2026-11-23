@@ -13,3 +13,20 @@ services:
             - driver: nvidia
               count: 1
               capabilities: [gpu]
+
+  # Academic revision's LLM on the GPU; it runs only with the "revision" profile.
+  # The CUDA 12 build of the same llama.cpp release as compose.yaml.
+  revision-llm:
+    image: ghcr.io/ggml-org/llama.cpp:server-cuda12-b11176
+    command: [
+      "-m", "/models/llm/qwen2.5-7b-instruct-q4_k_m-00001-of-00002.gguf",
+      "--alias", "qwen2.5-7b-instruct", "--host", "0.0.0.0", "--port", "8080",
+      "-c", "8192", "-np", "4", "-ngl", "99",
+    ]
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]

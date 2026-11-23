@@ -18,7 +18,8 @@ services:
       COMPILE_SERVICE_URL: http://compile-api:3003
       AI_SERVICE_URL: http://ai-service:3004
       AI_PROXY_TIMEOUT_MS: ${AI_PROXY_TIMEOUT_MS:-120000}
-      # Academic revision runs on the host, outside Compose; see deploy/local/README.md.
+      # Academic revision: http://revision-service:8100 with the "revision" profile,
+      # or a service run on the host; see deploy/local/README.md.
       REVISION_URL: ${REVISION_URL:-http://host.docker.internal:8100}
     extra_hosts:
       - "host.docker.internal:host-gateway"
@@ -79,6 +80,65 @@ services:
       timeout: 5s
       retries: 6
       start_period: 180s
+    init: true
+    networks: [backend]
+
+  # Academic revision, from the bundle in models/academic-revision (not in Git):
+  # the LLM and the service, started only with the "revision" profile. Without a
+  # GPU in Docker both run on the CPU; see deploy/local/README.md.
+  revision-llm:
+    image: ghcr.io/ggml-org/llama.cpp:server-b11176
+    profiles: [revision]
+    restart: unless-stopped
+    # As the bundle starts llama-server: 4 slots of 2048 tokens.
+    command: [
+      "-m", "/models/llm/qwen2.5-7b-instruct-q4_k_m-00001-of-00002.gguf",
+      "--alias", "qwen2.5-7b-instruct", "--host", "0.0.0.0", "--port", "8080",
+      "-c", "8192", "-np", "4",
+    ]
+    volumes:
+      - type: bind
+        source: ${REVISION_BUNDLE_DIR:-../../models/academic-revision}/models/llm
+        target: /models/llm
+        read_only: true
+        bind:
+          create_host_path: false
+    expose: ["8080"]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 300s
+    networks: [backend]
+
+  revision-service:
+    build:
+      context: ./revision
+      additional_contexts:
+        bundle: ${REVISION_BUNDLE_DIR:-../../models/academic-revision}
+    image: kltn-local-revision-service
+    profiles: [revision]
+    restart: unless-stopped
+    # Internal only: browser requests go through api-gateway, which checks the user.
+    volumes:
+      - type: bind
+        source: ${REVISION_BUNDLE_DIR:-../../models/academic-revision}/models
+        target: /models
+        read_only: true
+        bind:
+          create_host_path: false
+      - revision_data:/app/data
+    expose: ["8100"]
+    depends_on:
+      revision-llm:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8100/readyz', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 300s
     init: true
     networks: [backend]
 
@@ -431,3 +491,4 @@ volumes:
   minio_data:
   compile_work:
   mailpit_data:
+  revision_data:

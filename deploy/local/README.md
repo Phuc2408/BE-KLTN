@@ -189,27 +189,98 @@ missing directories cause an explicit mount failure rather than an empty model.
 ## Academic revision
 
 The revision service ships as a Windows x64 bundle with its own Python, llama.cpp
-and models (about 10.4 GB), so it runs on the host rather than in Compose. It is
-separate from the RIVF detector: do not point `AI_MODEL_DIR` at it. The bundle is
-not in Git; `models/.gitignore` keeps it out.
+and models (about 10.4 GB). It is separate from the RIVF detector: do not point
+`AI_MODEL_DIR` at it. The bundle is not in Git; `models/.gitignore` keeps it out.
+Extract it once so `models/academic-revision/` exists:
 
 ```powershell
-# Once: extract academic-revision-windows-x64.zip so models/academic-revision/ exists
 tar.exe -xf models/academic-revision-windows-x64.zip -C models
-.\models\academic-revision\run.ps1 --verify
+```
 
-# Each time. --gpu-layers 99 uses Vulkan; 0 forces CPU.
-.\models\academic-revision\run.ps1 --gpu-layers 99
+On Windows, `deploy/local/start.ps1` starts the stack with the right one of the
+ways below: Compose with an NVIDIA GPU, the host otherwise. It takes `-Build`
+after new code and `-DryRun` to print what it would run.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File deploy\local\start.ps1 -Build
+```
+
+It names the Compose file by its full path. If the stack was last started with
+the drive letter in another case (`d:\` against `D:\`), Compose recreates the
+containers that bind-mount a folder, the databases among them. Their data stays
+in its volumes.
+
+To start it yourself instead, choose one of the ways below. The gateway reaches
+the service at `REVISION_URL`; until the models are loaded its routes answer
+`503 DEPENDENCY_UNAVAILABLE`.
+
+### In Compose (starts with the stack)
+
+Set these in `deploy/local/.env`:
+
+```dotenv
+COMPOSE_PROFILES=revision
+REVISION_URL=http://revision-service:8100
+```
+
+`docker compose ... up -d` then also starts `revision-llm` (llama.cpp's Linux
+server on the bundle's Qwen2.5-7B GGUF) and `revision-service` (the bundle's
+Python service, built from `deploy/local/revision/Dockerfile`). Both read the
+models from the bundle, read-only; set `REVISION_BUNDLE_DIR` if it lives
+elsewhere. Loading takes a minute or two; `revision-service` turns healthy when
+`/readyz` does.
+
+With an NVIDIA GPU, add `compose.gpu.yaml` as for the AI service: the LLM then
+runs on the GPU, from llama.cpp's CUDA 12 image. This has not been run on an
+NVIDIA machine yet; only the merged configuration was checked.
+
+Docker Desktop gives containers no AMD or Intel GPU, so on such a machine the LLM
+runs on the CPU in Compose, which is much slower than the host's Vulkan run
+below. On the project laptop (Ryzen AI 7 350, Radeon 860M) a three-sentence job
+took about 20 s on the host. In Compose the first one took about 100 s, and the
+same job sent again had not finished after 400 s.
+
+### On the Windows host (GPU)
+
+```powershell
+.\models\academic-revision\run.ps1 --verify         # once
+.\models\academic-revision\run.ps1 --gpu-layers 99  # each time; 0 forces CPU
 Invoke-RestMethod http://127.0.0.1:8100/readyz
 ```
 
-Models take about 30 seconds to load; until then the routes answer
-`503 DEPENDENCY_UNAVAILABLE`. The gateway reaches the service at
-`REVISION_URL`, by default `http://host.docker.internal:8100`.
+Keep `REVISION_URL=http://host.docker.internal:8100` (the default) and leave the
+`revision` profile off. Models take about 30 seconds to load.
 
 **Keep the default `--host 127.0.0.1`.** The service has no authentication, so
 `--host 0.0.0.0` lets anyone on the network read jobs and use the model. Docker
 Desktop reaches a loopback service through `host.docker.internal` without it.
+In Compose the service is likewise reachable only on the internal network.
+
+### On another machine with a GPU
+
+The gateway only needs `REVISION_URL`, so the service can run on a teammate's
+GPU machine while the rest of the stack runs elsewhere. The gateway still signs
+in users and binds each job to its user; the revision service itself has no
+authentication, so reach it over a private network, never a public URL or
+tunnel. These steps use [Tailscale](https://tailscale.com) on both machines and
+have not been run end to end yet:
+
+1. On the GPU machine, extract the bundle and start it on its Tailscale address
+   only, which keeps it off the local network and the Internet:
+
+   ```powershell
+   .\models\academic-revision\run.ps1 --gpu-layers 99 --host 100.x.y.z
+   ```
+
+   Allow `python.exe` through Windows Firewall when asked, for private networks.
+2. On the machine running the stack, set `REVISION_URL=http://100.x.y.z:8100` in
+   `deploy/local/.env`, leave the `revision` profile off, and recreate the
+   gateway: `docker compose ... up -d api-gateway`.
+3. Check from the gateway's container that it reaches the service:
+
+   ```powershell
+   docker compose --env-file deploy/local/.env -f deploy/local/compose.yaml exec -T api-gateway node -e "fetch(process.env.REVISION_URL + '/readyz').then(r => r.text()).then(console.log)"
+   ```
 
 ## Persistence and reset
 
