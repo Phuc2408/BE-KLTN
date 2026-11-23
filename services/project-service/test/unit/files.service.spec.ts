@@ -1,7 +1,8 @@
 import { Readable } from 'node:stream';
+import { strFromU8, unzipSync } from 'fflate';
 import type { AssetStorage } from '../../src/modules/projects/asset-storage';
 import type { FileRow, FilesRepository } from '../../src/modules/files/files.repository';
-import { FilesService } from '../../src/modules/files/files.service';
+import { FilesService, zipFileName } from '../../src/modules/files/files.service';
 import type {
   ProjectRole,
   ProjectRow,
@@ -36,7 +37,7 @@ function setup(
   role: ProjectRole,
   status: ProjectStatus = 'active',
 ): { service: FilesService; repository: FakeRepository; storage: FakeStorage } {
-  const project = { id: PROJECT_ID, rootNodeId: ROOT_ID, role, status } as ProjectRow;
+  const project = { id: PROJECT_ID, title: 'Thesis', rootNodeId: ROOT_ID, role, status } as ProjectRow;
   const storage: FakeStorage = {
     put: jest.fn(),
     get: jest.fn().mockResolvedValue(Readable.from(['bytes'])),
@@ -57,6 +58,7 @@ function setup(
     assetIdsUnder: jest.fn().mockResolvedValue(['asset-1']),
     nodePath: jest.fn().mockResolvedValue('images/figure.png'),
     listCompileSource: jest.fn(),
+    listArchive: jest.fn().mockResolvedValue([]),
     updateFile: jest.fn().mockResolvedValue(true),
   };
   return {
@@ -295,6 +297,43 @@ describe('FilesService', () => {
       pdfUrl: `/projects/${PROJECT_ID}/compilations/job-ok/pdf`,
       lastError: 'Undefined control sequence',
     });
+  });
+
+  it('lets any member download the project as a ZIP laid out as in the editor', async () => {
+    const { service, repository, storage } = setup('viewer', 'trashed');
+    repository.listArchive.mockResolvedValue([
+      { id: 'n1', type: 'folder', content: null, path: 'empty' },
+      { id: 'n2', type: 'folder', content: null, path: 'images' },
+      { id: 'n3', type: 'asset', content: null, path: 'images/figure.png' },
+      { id: 'n4', type: 'asset', content: null, path: 'images/lost.png' },
+      { id: 'n5', type: 'file', content: '\\section{Mở đầu}', path: 'main.tex' },
+    ]);
+    storage.get.mockImplementation((id: string) =>
+      Promise.resolve(id === 'n3' ? Readable.from([Buffer.from('png-bytes')]) : null),
+    );
+
+    const { fileName, bytes } = await service.zip(PROJECT_ID, USER_ID);
+    expect(fileName).toBe('Thesis.zip');
+    const methods: Record<string, number> = {};
+    const files = unzipSync(bytes, {
+      filter: (file) => {
+        methods[file.name] = file.compression;
+        return true;
+      },
+    });
+    // The asset whose bytes are gone is left out; the empty folder stays.
+    expect(Object.keys(files)).toEqual(['empty/', 'images/', 'images/figure.png', 'main.tex']);
+    expect(strFromU8(files['main.tex'])).toBe('\\section{Mở đầu}');
+    expect(strFromU8(files['images/figure.png'])).toBe('png-bytes');
+    // Text is deflated; assets, mostly compressed already, are stored.
+    expect(methods['main.tex']).toBe(8);
+    expect(methods['images/figure.png']).toBe(0);
+  });
+
+  it('names the ZIP after the project without characters a file name cannot hold', () => {
+    expect(zipFileName('Luận văn: AI/ML?')).toBe('Luận văn AI ML.zip');
+    expect(zipFileName('  draft. ')).toBe('draft.zip');
+    expect(zipFileName('<>')).toBe('project.zip');
   });
 
   it('rejects a save based on an outdated revision', async () => {

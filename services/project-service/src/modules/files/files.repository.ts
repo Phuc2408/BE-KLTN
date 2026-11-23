@@ -27,6 +27,14 @@ export interface CompileSourceNode {
   path: string;
 }
 
+/** A node of a downloaded copy: folders come along so that empty ones survive. */
+export interface ArchiveNode {
+  id: string;
+  type: 'folder' | 'file' | 'asset';
+  content: string | null;
+  path: string;
+}
+
 /** Every tree change also bumps the project's last-modified time. */
 const TOUCH_PROJECT = 'touched AS (UPDATE projects SET updated_at = now() WHERE id = $1)';
 
@@ -124,7 +132,16 @@ export class FilesRepository {
 
   /** Every text file and asset of a project with its path from the root, for compiling. */
   listCompileSource(projectId: string): Promise<CompileSourceNode[]> {
-    return this.dataSource.query<CompileSourceNode[]>(
+    return this.listByPath<CompileSourceNode>(projectId, ['file', 'asset']);
+  }
+
+  /** Every folder, text file and asset of a project with its path from the root, for a ZIP. */
+  listArchive(projectId: string): Promise<ArchiveNode[]> {
+    return this.listByPath<ArchiveNode>(projectId, ['folder', 'file', 'asset']);
+  }
+
+  private listByPath<T>(projectId: string, types: NodeType[]): Promise<T[]> {
+    return this.dataSource.query<T[]>(
       `WITH RECURSIVE tree AS (
          SELECT id, type, content, NULL::text AS path
          FROM project_nodes WHERE project_id = $1 AND parent_id IS NULL
@@ -133,8 +150,8 @@ export class FilesRepository {
                 CASE WHEN tree.path IS NULL THEN child.name ELSE tree.path || '/' || child.name END
          FROM project_nodes child JOIN tree ON child.parent_id = tree.id
        )
-       SELECT id, type, content, path FROM tree WHERE type IN ('file', 'asset') ORDER BY path`,
-      [projectId],
+       SELECT id, type, content, path FROM tree WHERE type = ANY($2::text[]) ORDER BY path`,
+      [projectId, types],
     );
   }
 

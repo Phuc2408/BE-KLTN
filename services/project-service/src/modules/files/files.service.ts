@@ -1,5 +1,7 @@
 import type { Readable } from 'node:stream';
+import { buffer } from 'node:stream/consumers';
 import { HttpStatus, Injectable } from '@nestjs/common';
+import { strToU8, zipSync, type Zippable } from 'fflate';
 import type { EmptyResponseDto } from '../../shared/dto/empty-response.dto';
 import { ApiException } from '../../shared/http';
 import { isUuid } from '../../shared/validation';
@@ -89,6 +91,32 @@ export class FilesService {
     };
   }
 
+  /**
+   * The whole project as a ZIP, laid out as in the editor. Text files are
+   * compressed; assets are mostly images and PDFs, already compressed, so they
+   * are stored as they are.
+   */
+  async zip(projectId: string, userId: string): Promise<{ fileName: string; bytes: Uint8Array }> {
+    const project = await this.projects.requireRole(projectId, userId, ANY_ROLE);
+    const nodes = await this.repository.listArchive(projectId);
+    const contents = await Promise.all(
+      nodes.map(async (node): Promise<Zippable[string] | null> => {
+        if (node.type === 'folder') return {};
+        if (node.type === 'file') return [strToU8(node.content ?? ''), { level: 6 }];
+        const body = await this.storage.get(node.id);
+        // An asset whose bytes are gone is left out rather than failing the download.
+        return body ? [await buffer(body), { level: 0 }] : null;
+      }),
+    );
+    // Filled in path order, which the archive keeps.
+    const entries: Zippable = {};
+    nodes.forEach((node, index) => {
+      const content = contents[index];
+      if (content) entries[node.path] = content;
+    });
+    return { fileName: zipFileName(project.title), bytes: zipSync(entries) };
+  }
+
   async renameNode(
     projectId: string,
     userId: string,
@@ -176,6 +204,16 @@ export class FilesService {
     if (!node) throw nodeNotFound();
     return node;
   }
+}
+
+/** A project title as a file name: no path separators or characters Windows refuses. */
+export function zipFileName(title: string): string {
+  const name = title
+    .replace(/[\\/:*?"<>|\p{Cc}]+/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/[. ]+$/, '');
+  return `${name || 'project'}.zip`;
 }
 
 function nodeNotFound(): ApiException {

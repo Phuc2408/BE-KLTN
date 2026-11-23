@@ -129,6 +129,16 @@ describe('ProjectsService', () => {
     expect(storage.remove).toHaveBeenCalledWith(['asset-a']);
   });
 
+  it('points the project detail at the latest PDF once there is one', async () => {
+    const { service, repository } = setup('viewer');
+    expect(await service.get(PROJECT_ID, USER_ID)).not.toHaveProperty('pdfUrl');
+
+    repository.findForMember.mockResolvedValue({ ...project('viewer'), lastPdfJobId: 'job-ok' });
+    expect(await service.get(PROJECT_ID, USER_ID)).toMatchObject({
+      pdfUrl: `/projects/${PROJECT_ID}/compilations/job-ok/pdf`,
+    });
+  });
+
   it('names the owner only on projects shared with the caller', async () => {
     const { service, repository } = setup('owner');
     repository.listForMember.mockResolvedValue([project('owner'), project('editor')]);

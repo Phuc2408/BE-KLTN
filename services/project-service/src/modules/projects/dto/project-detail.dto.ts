@@ -10,4 +10,6 @@ export class ProjectDetailDto {
   mainNodeId?: string;
   currentUserRole?: ProjectRole;
   ownerName?: string;
+  /** The latest successful build, when there is one. */
+  pdfUrl?: string;
 }
