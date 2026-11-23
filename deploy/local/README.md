@@ -213,10 +213,14 @@ REVISION_URL=http://revision-service:8100
 server on the bundle's Qwen2.5-7B GGUF) and `revision-service` (the bundle's
 Python service, built from `deploy/local/revision/Dockerfile`). Both read the
 models from the bundle, read-only; set `REVISION_BUNDLE_DIR` if it lives
-elsewhere. Docker Desktop gives containers no AMD or Intel GPU, so the LLM runs
-on the CPU there: slower than the host's Vulkan run below, with nothing to start
-by hand. On the project laptop (Ryzen AI 7 350, Radeon 860M) a three-sentence
-job took about 100 s in Compose and about 20 s on the host. Loading takes a minute or two; `revision-service` turns healthy when
+elsewhere.
+
+With an NVIDIA GPU, add `compose.gpu.yaml` as for the AI service: the LLM then
+runs on the GPU, from llama.cpp's CUDA 12 image. Docker Desktop gives containers
+no AMD or Intel GPU, so on such a machine the LLM runs on the CPU in Compose:
+slower than the host's Vulkan run below, with nothing to start by hand. On the
+project laptop (Ryzen AI 7 350, Radeon 860M) a three-sentence job took about
+100 s in Compose and about 20 s on the host. Loading takes a minute or two; `revision-service` turns healthy when
 `/readyz` does.
 
 ### On the Windows host (GPU)
