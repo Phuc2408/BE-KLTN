@@ -239,6 +239,31 @@ Keep `REVISION_URL=http://host.docker.internal:8100` (the default) and leave the
 Desktop reaches a loopback service through `host.docker.internal` without it.
 In Compose the service is likewise reachable only on the internal network.
 
+### On another machine with a GPU
+
+The gateway only needs `REVISION_URL`, so the service can run on a teammate's
+GPU machine while the rest of the stack runs elsewhere. The gateway still signs
+in users and binds each job to its user; the revision service itself has no
+authentication, so reach it over a private network, never a public URL or
+tunnel. With [Tailscale](https://tailscale.com) on both machines:
+
+1. On the GPU machine, extract the bundle and start it on its Tailscale address
+   only, which keeps it off the local network and the Internet:
+
+   ```powershell
+   .modelsacademic-revisionun.ps1 --gpu-layers 99 --host 100.x.y.z
+   ```
+
+   Allow `python.exe` through Windows Firewall when asked, for private networks.
+2. On the machine running the stack, set `REVISION_URL=http://100.x.y.z:8100` in
+   `deploy/local/.env`, leave the `revision` profile off, and recreate the
+   gateway: `docker compose ... up -d api-gateway`.
+3. Check from the gateway's container that it reaches the service:
+
+   ```powershell
+   docker compose --env-file deploy/local/.env -f deploy/local/compose.yaml exec -T api-gateway node -e "fetch(process.env.REVISION_URL + '/readyz').then(r => r.text()).then(console.log)"
+   ```
+
 ## Persistence and reset
 
 Named volumes preserve data across ordinary restarts:
