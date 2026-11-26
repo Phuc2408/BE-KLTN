@@ -1,6 +1,7 @@
 import { Type } from 'class-transformer';
 import {
   IsInt,
+  IsIn,
   IsNumber,
   IsOptional,
   IsString,
@@ -8,6 +9,7 @@ import {
   Max,
   MaxLength,
   Min,
+  ValidateIf,
 } from 'class-validator';
 
 /** Multipart fields next to the `images` files, so numbers arrive as text. */
@@ -16,28 +18,36 @@ export class CreateCommentRequestDto {
   @IsUUID()
   parentId?: string;
 
+  /** Omitted means the existing page annotation API. Replies inherit their parent. */
+  @IsOptional()
+  @IsIn(['page', 'paper'])
+  scope?: 'page' | 'paper';
+
   @IsString()
   versionId!: string;
 
   /** 1-based. */
+  @ValidateIf((input: CreateCommentRequestDto) => !input.parentId && input.scope !== 'paper')
   @Type(() => Number)
   @IsInt()
   @Min(1)
-  page!: number;
+  page?: number;
 
   /** Pin position as a fraction of the page width. */
+  @ValidateIf((input: CreateCommentRequestDto) => !input.parentId && input.scope !== 'paper')
   @Type(() => Number)
   @IsNumber()
   @Min(0)
   @Max(1)
-  x!: number;
+  x?: number;
 
   /** Pin position as a fraction of the page height. */
+  @ValidateIf((input: CreateCommentRequestDto) => !input.parentId && input.scope !== 'paper')
   @Type(() => Number)
   @IsNumber()
   @Min(0)
   @Max(1)
-  y!: number;
+  y?: number;
 
   @IsOptional()
   @IsString()

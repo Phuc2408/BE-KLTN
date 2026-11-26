@@ -48,9 +48,9 @@ export interface NewVersion {
 export interface NewComment {
   parentId?: string | null;
   versionId: string;
-  page: number;
-  x: number;
-  y: number;
+  page: number | null;
+  x: number | null;
+  y: number | null;
   text: string;
   attachments: { id: string; name: string; mimeType: string; size: number }[];
   selection?: PdfTextSelection | null;
@@ -141,9 +141,9 @@ export class PapersRepository {
           paperId: string;
           id: string;
           versionId: string;
-          page: number;
-          x: number;
-          y: number;
+          page: number | null;
+          x: number | null;
+          y: number | null;
           text: string;
           authorRole: ConferenceRole;
           createdAt: Date;
@@ -382,7 +382,9 @@ export class PapersRepository {
     paperId: string,
     versionId: string,
   ): Promise<{ id: string; number: number; fileName: string; pageCount: number | null } | null> {
-    const [row] = await this.dataSource.query<{ id: string; number: number; fileName: string; pageCount: number | null }[]>(
+    const [row] = await this.dataSource.query<
+      { id: string; number: number; fileName: string; pageCount: number | null }[]
+    >(
       `SELECT id, number, file_name AS "fileName", page_count AS "pageCount" FROM paper_versions
        WHERE paper_id = $1 AND id = $2`,
       [paperId, versionId],
@@ -451,9 +453,9 @@ export class PapersRepository {
     authorId: string;
     attachmentIds: string[];
     versionId: string;
-    page: number;
-    x: number;
-    y: number;
+    page: number | null;
+    x: number | null;
+    y: number | null;
   } | null> {
     const [row] = await this.dataSource.query<
       {
@@ -461,9 +463,9 @@ export class PapersRepository {
         authorId: string;
         attachmentIds: string[];
         versionId: string;
-        page: number;
-        x: number;
-        y: number;
+        page: number | null;
+        x: number | null;
+        y: number | null;
       }[]
     >(
       `SELECT c.id, c.author_id AS "authorId",c.version_id AS "versionId",c.page,c.x,c.y,

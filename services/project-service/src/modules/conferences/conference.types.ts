@@ -106,9 +106,10 @@ export interface PdfTextSelection {
 export interface PaperCommentDto {
   id: string;
   versionId: string;
-  page: number;
-  x: number;
-  y: number;
+  /** Null coordinates identify feedback on the whole PDF version. */
+  page: number | null;
+  x: number | null;
+  y: number | null;
   text: string;
   attachments: CommentAttachmentDto[];
   author: ConferencePerson;

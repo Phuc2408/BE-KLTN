@@ -44,3 +44,11 @@ Text-selection checks persist the quote/normalized rectangles through PostgreSQL
 reload them through HTTP, reject rectangles outside the PDF, and retain legacy
 point comments/student replies. Legacy-upgrade fixtures stay before identity004
 and project008 even as later migrations (including selection009) are added.
+
+Whole-paper feedback uses the same `POST /papers/:paperId/comments` endpoint with
+`scope=paper`, `versionId`, `text` and optional images; it needs no page or pin.
+The returned `page`, `x`, `y` and `selection` are null. Replies use `parentId`
+and inherit the parent's anchor. Posting feedback preserves review decisions,
+including approval; only assigned lecturers may start a discussion. Existing
+page annotations keep their API. Migration 011 reuses `paper_comments`, preserves
+existing rows, and refuses rollback if that would discard whole-paper feedback.

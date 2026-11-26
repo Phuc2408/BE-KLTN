@@ -275,6 +275,100 @@ describe('PapersService', () => {
   });
 
   describe('comments', () => {
+    it('stores whole-paper feedback without an anchor or changing the review decision', async () => {
+      const state = world();
+      const general = {
+        id: VERSION_ID,
+        versionId: VERSION_ID,
+        page: null,
+        x: null,
+        y: null,
+        text: 'Fix the layout',
+        attachments: [],
+        author: { id: ADVISOR.id, name: ADVISOR.name, email: ADVISOR.email },
+        authorRole: 'advisor' as const,
+        createdAt: '',
+        resolved: false,
+        parentId: null,
+        selection: null,
+      };
+      state.papers.addComment.mockResolvedValue(general.id);
+      state.papers.toDtos.mockResolvedValue([paperDto(paperRow(), { comments: [general] })]);
+      expect(
+        await setup(state).addComment(
+          PAPER_ID,
+          { versionId: VERSION_ID, scope: 'paper', text: general.text },
+          [],
+          ADVISOR,
+        ),
+      ).toEqual(general);
+      expect(state.papers.addComment).toHaveBeenCalledWith(
+        PAPER_ID,
+        expect.objectContaining({ page: null, x: null, y: null, selection: null }),
+        expect.anything(),
+        'advisor',
+      );
+      expect(state.papers.changeStatus).not.toHaveBeenCalled();
+      expect(state.papers.recordReview).not.toHaveBeenCalled();
+    });
+
+    it('inherits a whole-paper parent for a student reply, ignoring supplied pin coordinates', async () => {
+      const state = world();
+      state.papers.findComment.mockResolvedValue({
+        id: PAPER_ID,
+        versionId: VERSION_ID,
+        authorId: ADVISOR.id,
+        attachmentIds: [],
+        page: null,
+        x: null,
+        y: null,
+      });
+      state.papers.addComment.mockResolvedValue(VERSION_ID);
+      const reply = {
+        id: VERSION_ID,
+        versionId: VERSION_ID,
+        page: null,
+        x: null,
+        y: null,
+        text: 'I will fix it',
+        attachments: [],
+        author: { id: STUDENT.id, name: STUDENT.name, email: STUDENT.email },
+        authorRole: 'student' as const,
+        createdAt: '',
+        resolved: false,
+        parentId: PAPER_ID,
+        selection: null,
+      };
+      state.papers.toDtos.mockResolvedValue([paperDto(paperRow(), { comments: [reply] })]);
+      await setup(state).addComment(
+        PAPER_ID,
+        { versionId: VERSION_ID, parentId: PAPER_ID, page: 1, x: 0.9, y: 0.9, text: reply.text },
+        [],
+        STUDENT,
+      );
+      expect(state.papers.addComment).toHaveBeenCalledWith(
+        PAPER_ID,
+        expect.objectContaining({ parentId: PAPER_ID, page: null, x: null, y: null }),
+        expect.anything(),
+        'student',
+      );
+    });
+
+    it('rejects new whole-paper feedback from a student before storing or notifying', async () => {
+      const state = world();
+      expect(
+        await errorCode(
+          setup(state).addComment(
+            PAPER_ID,
+            { versionId: VERSION_ID, scope: 'paper', text: 'New thread' },
+            [],
+            STUDENT,
+          ),
+        ),
+      ).toBe('CONFERENCE_FORBIDDEN');
+      expect(state.papers.addComment).not.toHaveBeenCalled();
+      expect(state.notifications.notify).not.toHaveBeenCalled();
+    });
     it.each([
       ['student author', STUDENT],
       ['student in another group', CLASSMATE],

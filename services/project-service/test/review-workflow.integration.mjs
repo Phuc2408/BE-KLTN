@@ -523,6 +523,36 @@ try {
   forgedReply.set('parentId', randomUUID());
   await json('POST', `/papers/${paper.id}/comments`, student, forgedReply, 404);
   console.log('PASS only assigned lecturers create annotations; students can reply to real comments');
+  const generalForm = new FormData();
+  generalForm.set('scope', 'paper');
+  generalForm.set('versionId', v1);
+  generalForm.set('text', 'Please fix the overall layout and line spacing.');
+  for (const actor of [student, peer, admin, teachers[3]])
+    await json('POST', `/papers/${paper.id}/comments`, actor, generalForm, 403);
+  const beforeGeneral = (await json('GET', `/papers/${paper.id}`, student)).paper;
+  const general = await json('POST', `/papers/${paper.id}/comments`, teachers[0], generalForm, 201);
+  assert.deepEqual([general.page, general.x, general.y, general.selection], [null, null, null, null]);
+  const generalReplyForm = new FormData();
+  for (const [key, value] of Object.entries({ versionId: v1, parentId: general.id, text: 'Layout updated', page: '1', x: '0.9', y: '0.9' })) generalReplyForm.set(key, value);
+  const generalReply = await json('POST', `/papers/${paper.id}/comments`, peer, generalReplyForm, 201);
+  assert.deepEqual([generalReply.parentId, generalReply.page, generalReply.x, generalReply.y], [general.id, null, null, null]);
+  generalReplyForm.delete('page'); generalReplyForm.delete('x'); generalReplyForm.delete('y');
+  generalReplyForm.set('text', 'Thanks for the update.');
+  const lecturerReply = await json('POST', `/papers/${paper.id}/comments`, teachers[1], generalReplyForm, 201);
+  check(lecturerReply.parentId === general.id && lecturerReply.page === null, 'Lecturer replies must retain the general thread');
+  const afterGeneral = (await json('GET', `/papers/${paper.id}`, student)).paper;
+  assert.equal(afterGeneral.status, beforeGeneral.status);
+  assert.deepEqual(afterGeneral.reviews, beforeGeneral.reviews);
+  check(afterGeneral.comments.find(item => item.id === general.id)?.page === null, 'Reload must retain whole-paper feedback without a PDF pin');
+  const invalidGeneral = new FormData();
+  for (const [key, value] of generalForm.entries()) invalidGeneral.set(key, value);
+  invalidGeneral.set('selection', JSON.stringify(selection));
+  await json('POST', `/papers/${paper.id}/comments`, teachers[0], invalidGeneral, 400);
+  invalidGeneral.delete('selection');invalidGeneral.set('scope', 'unknown');
+  await json('POST', `/papers/${paper.id}/comments`, teachers[0], invalidGeneral, 400);
+  invalidGeneral.delete('scope');
+  await json('POST', `/papers/${paper.id}/comments`, teachers[0], invalidGeneral, 400);
+  console.log('PASS whole-paper feedback, student/lecturer replies, null anchors, permissions and independent review decisions');
   current = await json(
     'POST',
     `/papers/${paper.id}/versions`,
@@ -551,6 +581,14 @@ try {
     current.status === 'approved' && current.approvedVersionId === v2,
     'All three must approve the same PDF',
   );
+  const approvedGeneralForm = new FormData();
+  for (const [key, value] of Object.entries({ scope: 'paper', versionId: v2, text: 'The overall layout is now correct.' })) approvedGeneralForm.set(key, value);
+  await json('POST', `/papers/${paper.id}/comments`, teachers[0], approvedGeneralForm, 201);
+  const stillApproved = (await json('GET', `/papers/${paper.id}`, student)).paper;
+  assert.equal(stillApproved.status, 'approved');assert.equal(stillApproved.approvedVersionId, v2);
+  assert.deepEqual(stillApproved.reviews, current.reviews);
+  assert.equal(stillApproved.comments.find(item => item.id === general.id)?.versionId, v1);
+  console.log('PASS general feedback does not revoke approvals or copy comments to another PDF version');
   const updatedAssignments = await json('PUT', `/conferences/${conference.id}/reviewers`, admin, {
     emails: teachers.map((actor) => actor.email),
   });

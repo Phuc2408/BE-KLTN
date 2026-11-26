@@ -313,9 +313,14 @@ export class PapersService {
     }
     if (parent && input.selection !== undefined)
       throw invalid('Only a top-level comment can quote a selected passage.');
-    const selection = parent
-      ? null
-      : parseCommentSelection(input.selection, input.page, version.pageCount);
+    const general = parent ? parent.page === null : input.scope === 'paper';
+    if (general && input.selection !== undefined)
+      throw invalid('General feedback cannot quote a PDF passage.');
+    const page = parent ? parent.page : general ? null : input.page!;
+    const x = parent ? parent.x : general ? null : input.x!;
+    const y = parent ? parent.y : general ? null : input.y!;
+    const selection =
+      parent || general ? null : parseCommentSelection(input.selection, page!, version.pageCount);
 
     const attachments = images.map((image) => ({
       id: randomUUID(),
@@ -335,9 +340,9 @@ export class PapersService {
         {
           versionId: version.id,
           parentId: parent?.id,
-          page: parent?.page ?? input.page,
-          x: parent?.x ?? input.x,
-          y: parent?.y ?? input.y,
+          page,
+          x,
+          y,
           text,
           attachments,
           selection,
