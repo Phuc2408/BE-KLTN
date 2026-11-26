@@ -58,6 +58,31 @@ function pdf(pages: number): UploadedFile {
 
 describe('PapersService', () => {
   describe('create', () => {
+    it('rejects a second paper for the whole group before creating or notifying', async () => {
+      const state = world();
+      state.conferences.paperCountInGroup.mockResolvedValue(1);
+      expect(
+        await errorCode(
+          setup(state).create(CONFERENCE_ID, { projectId: PROJECT_ID, title: 'Second' }, STUDENT),
+        ),
+      ).toBe('GROUP_ALREADY_HAS_PAPER');
+      expect(state.papers.create).not.toHaveBeenCalled();
+      expect(state.notifications.notify).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      { code: '23505', constraint: 'uq_papers_group' },
+      { driverError: { code: '23505', constraint: 'uq_papers_group' } },
+    ])('maps a concurrent group uniqueness failure to a group conflict', async (databaseError) => {
+      const state = world();
+      state.papers.create.mockRejectedValue(databaseError);
+      expect(
+        await errorCode(
+          setup(state).create(CONFERENCE_ID, { projectId: PROJECT_ID, title: 'Race' }, STUDENT),
+        ),
+      ).toBe('GROUP_ALREADY_HAS_PAPER');
+      expect(state.notifications.notify).not.toHaveBeenCalled();
+    });
     it('attaches a project the student can edit to their group', async () => {
       const state = world();
 
@@ -250,6 +275,36 @@ describe('PapersService', () => {
   });
 
   describe('comments', () => {
+    it.each([
+      ['student author', STUDENT],
+      ['student in another group', CLASSMATE],
+      ['administrator without a reviewer assignment', ADMIN],
+      ['unassigned lecturer', { ...ADVISOR, id: CLASSMATE.id, email: CLASSMATE.email }],
+    ])(
+      'rejects new PDF comments from a %s before storing attachments or notifying',
+      async (_label, user) => {
+        const state = world();
+        const image: UploadedFile = {
+          originalname: 'note.png',
+          mimetype: 'image/png',
+          size: 4,
+          buffer: Buffer.from('test'),
+        };
+        expect(
+          await errorCode(
+            setup(state).addComment(
+              PAPER_ID,
+              { versionId: VERSION_ID, page: 1, x: 0.5, y: 0.5, text: 'New comment' },
+              [image],
+              user,
+            ),
+          ),
+        ).toBe('CONFERENCE_FORBIDDEN');
+        expect(state.storage.put).not.toHaveBeenCalled();
+        expect(state.papers.addComment).not.toHaveBeenCalled();
+        expect(state.notifications.notify).not.toHaveBeenCalled();
+      },
+    );
     it('lets only the author delete a comment', async () => {
       const state = world();
       state.papers.findComment.mockResolvedValue({

@@ -426,6 +426,31 @@ try {
     { projectId: sourceId, title: 'Paper A' },
     201,
   );
+  const anotherSource = await json('POST', '/projects', peer, { name: 'Second source, same group' }, 201);
+  const duplicate = await json('POST', `/conferences/${conference.id}/papers`, peer,
+    { projectId: anotherSource.projectId, title: 'Forbidden second paper' }, 409);
+  check((duplicate.error?.code ?? duplicate.code) === 'GROUP_ALREADY_HAS_PAPER', 'A groupmate must not add a second paper');
+
+  const raceConference = await json('POST', '/conferences', admin,
+    { name: 'Concurrent first paper', reviewerEmails: [teachers[0].email], memberEmails: [student.email, peer.email] }, 201);
+  const raceGroup = await json('POST', `/conferences/${raceConference.id}/groups`, admin, { name: 'Concurrent group' }, 201);
+  await json('POST', `/conferences/${raceConference.id}/groups/${raceGroup.id}/members`, admin, { emails: [student.email, peer.email] });
+  const raceSources = await Promise.all([
+    json('POST', '/projects', student, { name: 'Race source one' }, 201),
+    json('POST', '/projects', peer, { name: 'Race source two' }, 201),
+  ]);
+  const attempts = await Promise.all([student, peer].map(async (actor, index) => {
+    const response = await fetch(`${gatewayUrl}/api/conferences/${raceConference.id}/papers`, {
+      method: 'POST', headers: { authorization: `Bearer ${actor.token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ projectId: raceSources[index].projectId, title: `Concurrent paper ${index}` }),
+    });
+    return { status: response.status, body: await response.json() };
+  }));
+  assert.deepEqual(attempts.map(attempt => attempt.status).sort(), [201, 409]);
+  const rejected = attempts.find(attempt => attempt.status === 409).body;
+  check((rejected.error?.code ?? rejected.code) === 'GROUP_ALREADY_HAS_PAPER', 'Concurrent creation must return a group conflict');
+  check((await json('GET', `/conferences/${raceConference.id}`, student)).papers.length === 1, 'Concurrent requests must persist exactly one paper');
+  console.log('PASS one paper per group, including simultaneous requests from two groupmates');
   await json('POST', `/papers/${paper.id}/versions`, peer, pdfForm('forbidden-peer'), 403);
   let current = await json('POST', `/papers/${paper.id}/versions`, student, pdfForm('v1'), 201);
   const v1 = current.versions.at(-1).id;
@@ -451,6 +476,9 @@ try {
     selection: JSON.stringify(selection),
   }))
     rootForm.append(key, value);
+  for (const actor of [student, peer, admin, teachers[3]]) {
+    await json('POST', `/papers/${paper.id}/comments`, actor, rootForm, 403);
+  }
   const comment = await json('POST', `/papers/${paper.id}/comments`, teachers[0], rootForm, 201);
   assert.deepEqual(
     comment.selection,
@@ -490,6 +518,11 @@ try {
       reply.selection === null,
     'Reply must keep its parent PDF pin',
   );
+  const forgedReply = new FormData();
+  for (const [key, value] of replyForm.entries()) forgedReply.append(key, value);
+  forgedReply.set('parentId', randomUUID());
+  await json('POST', `/papers/${paper.id}/comments`, student, forgedReply, 404);
+  console.log('PASS only assigned lecturers create annotations; students can reply to real comments');
   current = await json(
     'POST',
     `/papers/${paper.id}/versions`,

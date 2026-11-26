@@ -90,6 +90,11 @@ export class PapersService {
       );
     }
     if (!input.projectId) throw invalid('Choose the project that holds the paper.');
+    const groupAlreadyHasPaper = conflict(
+      'GROUP_ALREADY_HAS_PAPER',
+      'Each group can have only one paper in a conference. Open the existing paper to edit it or submit a new version.',
+    );
+    if (await this.conferences.paperCountInGroup(group.id)) throw groupAlreadyHasPaper;
     try {
       await this.projects.requireRole(input.projectId, user.id, EDITORS);
     } catch {
@@ -109,7 +114,17 @@ export class PapersService {
         person,
       );
     } catch (error) {
-      if (isUniqueViolation(error)) throw alreadyAttached;
+      if (isUniqueViolation(error)) {
+        const databaseError = error as {
+          constraint?: string;
+          driverError?: { constraint?: string };
+        };
+        if (
+          (databaseError.driverError?.constraint ?? databaseError.constraint) === 'uq_papers_group'
+        )
+          throw groupAlreadyHasPaper;
+        throw alreadyAttached;
+      }
       throw error;
     }
     await this.notifications.notify(
@@ -272,6 +287,10 @@ export class PapersService {
     const { conference, paper, role } = await this.access.requirePaper(paperId, user);
     if (role !== 'student' && !isAdvisorOf(conference, user))
       throw forbidden('Only the authoring group and the assigned lecturers can discuss comments.');
+    if (!input.parentId && !isAdvisorOf(conference, user))
+      throw forbidden(
+        'Only assigned lecturers can create comments. Students can reply to comments.',
+      );
     const text = input.text?.trim() ?? '';
     if (!text && images.length === 0) throw invalid('Write a comment or attach an image.');
     if (images.length > MAX_COMMENT_IMAGES) {
@@ -292,8 +311,11 @@ export class PapersService {
     if (input.parentId && (!parent || parent.versionId !== version.id)) {
       throw notFound('COMMENT_NOT_FOUND', 'The parent comment is not on this version.');
     }
-    if (parent && input.selection !== undefined) throw invalid('Only a top-level comment can quote a selected passage.');
-    const selection = parent ? null : parseCommentSelection(input.selection, input.page, version.pageCount);
+    if (parent && input.selection !== undefined)
+      throw invalid('Only a top-level comment can quote a selected passage.');
+    const selection = parent
+      ? null
+      : parseCommentSelection(input.selection, input.page, version.pageCount);
 
     const attachments = images.map((image) => ({
       id: randomUUID(),
@@ -407,7 +429,10 @@ export class PapersService {
       decision === 'approved'
         ? `${conference.name}: v${version.number} approved`
         : `${conference.name}: changes requested on v${version.number}`,
-      trimmed || (discussionCount ? `${discussionCount} ${discussionCount === 1 ? 'thread' : 'threads'} on this PDF.` : paper.title),
+      trimmed ||
+        (discussionCount
+          ? `${discussionCount} ${discussionCount === 1 ? 'thread' : 'threads'} on this PDF.`
+          : paper.title),
       paperHref(paper),
     );
     return this.paperDto(paper.id);

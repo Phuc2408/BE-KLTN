@@ -33,6 +33,8 @@ rtk proxy docker rm -f aio-review-integration-pg
 Checks include fresh and existing-data upgrades, stable UUID/hash/PDF, ES256,
 HttpOnly local sessions, refresh reuse, reset delivery/one-use, Admin management,
 current-reviewer unanimity, concurrent votes/uploads, stale PDF rejection,
+one paper per group (including simultaneous requests by groupmates), lecturer-only
+top-level annotations with student replies and rejection of forged reply parents,
 student replies, explicit/idempotent external submission, separate conference
 projects, no source ACL escalation, PKCE linking without email-only merge,
 rejected stale proof/subject takeover, concurrent FTISU refresh, and primary
